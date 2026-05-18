@@ -4,6 +4,10 @@ const deployKey = process.env.DEPLOY_PRIVATE_KEY || "0x0000000000000000000000000
 
 /** @type import('hardhat/config').HardhatUserConfig */
 module.exports = {
+  paths: {
+    sources: "./contracts",
+    artifacts: "./artifacts-hardhat",
+  },
   solidity: {
     version: "0.8.20",
     settings: {

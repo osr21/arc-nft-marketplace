@@ -5,13 +5,16 @@
   "type": "module",
   "scripts": {
     "hello": "tsx ./src/hello.ts",
-    "typecheck": "tsc -p tsconfig.json --noEmit"
+    "typecheck": "tsc -p tsconfig.json --noEmit",
+    "compile": "hardhat compile --config hardhat.config.cjs",
+    "deploy": "tsx ./src/deploy.ts"
   },
   "devDependencies": {
-    "@nomicfoundation/hardhat-toolbox": "^7.0.0",
+    "@nomicfoundation/hardhat-toolbox": "^6.1.2",
     "@openzeppelin/contracts": "^5.6.1",
     "@types/node": "catalog:",
     "hardhat": "^3.4.5",
+    "solc": "^0.8.35",
     "tsx": "catalog:",
     "viem": "^2.49.3"
   }
