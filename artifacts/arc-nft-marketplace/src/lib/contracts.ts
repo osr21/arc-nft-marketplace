@@ -124,6 +124,29 @@ export const MARKETPLACE_ABI = [
       { internalType: "address", name: "nftContract", type: "address" },
       { internalType: "uint256", name: "tokenId", type: "uint256" },
     ],
+    name: "getListing",
+    outputs: [
+      {
+        components: [
+          { internalType: "address", name: "seller", type: "address" },
+          { internalType: "address", name: "nftContract", type: "address" },
+          { internalType: "uint256", name: "tokenId", type: "uint256" },
+          { internalType: "uint256", name: "price", type: "uint256" },
+          { internalType: "bool", name: "active", type: "bool" },
+        ],
+        internalType: "struct ArcMarketplace.Listing",
+        name: "",
+        type: "tuple",
+      },
+    ],
+    stateMutability: "view",
+    type: "function",
+  },
+  {
+    inputs: [
+      { internalType: "address", name: "nftContract", type: "address" },
+      { internalType: "uint256", name: "tokenId", type: "uint256" },
+    ],
     name: "cancelListing",
     outputs: [],
     stateMutability: "nonpayable",

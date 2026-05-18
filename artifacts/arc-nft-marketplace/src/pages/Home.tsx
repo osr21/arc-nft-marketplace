@@ -1,14 +1,16 @@
-import { useState } from "react";
 import { Link } from "wouter";
 import { motion } from "framer-motion";
-import { ArrowRight, TrendingUp, Zap, Shield, Globe } from "lucide-react";
+import { ArrowRight, TrendingUp, Zap, Shield, Globe, Tag, Loader2 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
-import NFTCard from "@/components/NFTCard";
 import CollectionCard from "@/components/CollectionCard";
-import { collections, featuredNFTs, stats, activities } from "@/lib/mockData";
+import ListedNFTCard from "@/components/ListedNFTCard";
+import { collections, stats, activities } from "@/lib/mockData";
 import { ConnectButton } from "@rainbow-me/rainbowkit";
 import { useAccount } from "wagmi";
+import { useListedNFTs } from "@/hooks/useListedNFTs";
+import { CONTRACTS_DEPLOYED } from "@/lib/contracts";
+import { useQueryClient } from "@tanstack/react-query";
 
 const fadeUp = {
   hidden: { opacity: 0, y: 24 },
@@ -30,6 +32,8 @@ const activityTypeColors: Record<string, string> = {
 
 export default function Home() {
   const { isConnected } = useAccount();
+  const { listedNFTs, isLoading: listingsLoading } = useListedNFTs();
+  const queryClient = useQueryClient();
 
   return (
     <div className="min-h-screen">
@@ -101,16 +105,39 @@ export default function Home() {
               </motion.div>
             </div>
 
-            {/* Featured NFT grid */}
+            {/* Hero NFT grid — real listings or placeholder */}
             <motion.div
               initial={{ opacity: 0, scale: 0.96 }}
               animate={{ opacity: 1, scale: 1 }}
               transition={{ duration: 0.6, delay: 0.15 }}
               className="grid grid-cols-2 gap-3"
             >
-              {featuredNFTs.slice(0, 4).map((nft) => (
-                <NFTCard key={nft.id} nft={nft} />
+              {CONTRACTS_DEPLOYED && listingsLoading && (
+                Array.from({ length: 4 }).map((_, i) => (
+                  <div key={i} className="aspect-square rounded-xl bg-muted/40 border border-border/40 animate-pulse flex items-center justify-center">
+                    <Loader2 className="w-6 h-6 text-muted-foreground/30 animate-spin" />
+                  </div>
+                ))
+              )}
+              {CONTRACTS_DEPLOYED && !listingsLoading && listedNFTs.slice(0, 4).map((nft) => (
+                <ListedNFTCard key={nft.tokenId} nft={nft} onBought={() => queryClient.invalidateQueries()} />
               ))}
+              {CONTRACTS_DEPLOYED && !listingsLoading && listedNFTs.length === 0 && (
+                <div className="col-span-2 flex flex-col items-center justify-center aspect-video rounded-xl border border-dashed border-border/60 bg-muted/20 gap-3 text-muted-foreground">
+                  <Tag className="w-8 h-8 opacity-30" />
+                  <p className="text-sm">No NFTs listed yet</p>
+                  <Button size="sm" variant="outline" asChild>
+                    <Link href="/create">Mint the first one</Link>
+                  </Button>
+                </div>
+              )}
+              {!CONTRACTS_DEPLOYED && (
+                Array.from({ length: 4 }).map((_, i) => (
+                  <div key={i} className="aspect-square rounded-xl bg-gradient-to-br from-primary/10 to-accent/10 border border-border/40 flex items-center justify-center">
+                    <Zap className="w-8 h-8 text-primary/20" />
+                  </div>
+                ))
+              )}
             </motion.div>
           </div>
         </div>
@@ -181,13 +208,21 @@ export default function Home() {
         </div>
       </section>
 
-      {/* Featured NFTs */}
+      {/* Live Listings */}
       <section className="bg-card/30 border-y border-border/60 py-16">
         <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
           <div className="flex items-center justify-between mb-8">
             <div>
-              <h2 className="text-2xl font-serif font-bold">Featured NFTs</h2>
-              <p className="text-muted-foreground text-sm mt-1">Hand-picked NFTs from top creators</p>
+              <div className="flex items-center gap-2 mb-1">
+                <Tag className="w-5 h-5 text-primary" />
+                <h2 className="text-2xl font-serif font-bold">Live Listings</h2>
+                {!listingsLoading && CONTRACTS_DEPLOYED && (
+                  <Badge variant="secondary" className="text-xs">
+                    {listedNFTs.length} for sale
+                  </Badge>
+                )}
+              </div>
+              <p className="text-muted-foreground text-sm">NFTs listed for sale right now on Arc Testnet</p>
             </div>
             <Button variant="outline" size="sm" className="gap-1.5" asChild>
               <Link href="/explore" data-testid="link-view-all-nfts">
@@ -196,20 +231,59 @@ export default function Home() {
             </Button>
           </div>
 
-          <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-4 xl:grid-cols-5 gap-4">
-            {featuredNFTs.slice(0, 10).map((nft, i) => (
-              <motion.div
-                key={nft.id}
-                custom={i}
-                initial="hidden"
-                whileInView="visible"
-                viewport={{ once: true }}
-                variants={fadeUp}
-              >
-                <NFTCard nft={nft} />
-              </motion.div>
-            ))}
-          </div>
+          {/* Loading skeleton */}
+          {CONTRACTS_DEPLOYED && listingsLoading && (
+            <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-4 xl:grid-cols-5 gap-4">
+              {Array.from({ length: 5 }).map((_, i) => (
+                <div key={i} className="rounded-xl border border-border/40 bg-card overflow-hidden animate-pulse">
+                  <div className="aspect-square bg-muted/60" />
+                  <div className="p-3 space-y-2">
+                    <div className="h-3 bg-muted/60 rounded w-2/3" />
+                    <div className="h-3 bg-muted/60 rounded w-1/2" />
+                  </div>
+                </div>
+              ))}
+            </div>
+          )}
+
+          {/* Real listings */}
+          {CONTRACTS_DEPLOYED && !listingsLoading && listedNFTs.length > 0 && (
+            <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-4 xl:grid-cols-5 gap-4">
+              {listedNFTs.slice(0, 10).map((nft, i) => (
+                <motion.div
+                  key={nft.tokenId}
+                  custom={i}
+                  initial="hidden"
+                  whileInView="visible"
+                  viewport={{ once: true }}
+                  variants={fadeUp}
+                >
+                  <ListedNFTCard nft={nft} onBought={() => queryClient.invalidateQueries()} />
+                </motion.div>
+              ))}
+            </div>
+          )}
+
+          {/* No listings yet */}
+          {CONTRACTS_DEPLOYED && !listingsLoading && listedNFTs.length === 0 && (
+            <div className="text-center py-16 text-muted-foreground">
+              <Tag className="w-10 h-10 mx-auto mb-3 opacity-30" />
+              <p className="font-semibold text-foreground">No NFTs listed yet</p>
+              <p className="text-sm mt-1 mb-5">Mint an NFT and list it for sale — it appears here instantly.</p>
+              <div className="flex justify-center gap-3">
+                <Button asChild><Link href="/create">Mint an NFT</Link></Button>
+                <Button variant="outline" asChild><Link href="/profile">My Profile</Link></Button>
+              </div>
+            </div>
+          )}
+
+          {/* Contracts not deployed */}
+          {!CONTRACTS_DEPLOYED && (
+            <div className="text-center py-12 text-muted-foreground">
+              <Zap className="w-10 h-10 mx-auto mb-3 opacity-20" />
+              <p className="text-sm">Deploy contracts to see live listings here.</p>
+            </div>
+          )}
         </div>
       </section>
 
