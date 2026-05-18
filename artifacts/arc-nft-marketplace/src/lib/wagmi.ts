@@ -1,6 +1,5 @@
-import { http, createConfig } from "wagmi";
+import { http } from "wagmi";
 import { defineChain } from "viem";
-import { injected, metaMask, walletConnect } from "wagmi/connectors";
 import { getDefaultConfig } from "@rainbow-me/rainbowkit";
 
 export const arcTestnet = defineChain({
@@ -44,9 +43,12 @@ export const arcMainnet = defineChain({
   testnet: false,
 });
 
+const walletConnectProjectId =
+  import.meta.env.VITE_WALLETCONNECT_PROJECT_ID || "arc-nft-marketplace";
+
 export const config = getDefaultConfig({
   appName: "ArcMarket — NFT Marketplace",
-  projectId: "arc-nft-marketplace",
+  projectId: walletConnectProjectId,
   chains: [arcTestnet, arcMainnet],
   transports: {
     [arcTestnet.id]: http("https://rpc.testnet.arc.network"),

@@ -1,9 +1,9 @@
-import { useState } from "react";
+import { useState, useEffect } from "react";
 import { useForm } from "react-hook-form";
 import { zodResolver } from "@hookform/resolvers/zod";
 import { z } from "zod";
 import { motion } from "framer-motion";
-import { Upload, ImagePlus, Zap, Plus, Trash2, ExternalLink, Info } from "lucide-react";
+import { ImagePlus, Zap, Plus, Trash2, ExternalLink, Info, CheckCircle, AlertCircle, Loader2 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Badge } from "@/components/ui/badge";
@@ -16,9 +16,10 @@ import {
   FormMessage,
 } from "@/components/ui/form";
 import WalletStatus from "@/components/WalletStatus";
-import { useAccount } from "wagmi";
+import { useAccount, useWriteContract, useWaitForTransactionReceipt } from "wagmi";
 import { useToast } from "@/hooks/use-toast";
 import { arcTestnet } from "@/lib/wagmi";
+import { ARC_NFT_ABI, ARC_NFT_ADDRESS, CONTRACTS_DEPLOYED } from "@/lib/contracts";
 
 const createSchema = z.object({
   name: z.string().min(1, "Name is required").max(100),
@@ -41,8 +42,20 @@ export default function CreateNFT() {
   const { toast } = useToast();
   const [imagePreview, setImagePreview] = useState<string | null>(null);
   const [traits, setTraits] = useState<Trait[]>([{ type: "", value: "" }]);
-  const [isMinting, setIsMinting] = useState(false);
-  const [minted, setMinted] = useState(false);
+  const [mintedTx, setMintedTx] = useState<string | null>(null);
+
+  const {
+    writeContract,
+    data: txHash,
+    isPending: isSubmitting,
+    error: writeError,
+    reset: resetWrite,
+  } = useWriteContract();
+
+  const { isLoading: isConfirming, isSuccess: isConfirmed } =
+    useWaitForTransactionReceipt({ hash: txHash });
+
+  const isMinting = isSubmitting || isConfirming;
 
   const form = useForm<CreateForm>({
     resolver: zodResolver(createSchema),
@@ -56,12 +69,32 @@ export default function CreateNFT() {
     },
   });
 
+  useEffect(() => {
+    if (isConfirmed && txHash) {
+      setMintedTx(txHash);
+      toast({
+        title: "NFT Minted!",
+        description: `${form.getValues("name")} has been minted on Arc Testnet`,
+      });
+    }
+  }, [isConfirmed, txHash]);
+
+  useEffect(() => {
+    if (writeError) {
+      toast({
+        title: "Transaction failed",
+        description: (writeError as Error).message?.slice(0, 120) || "Unknown error",
+        variant: "destructive",
+      });
+    }
+  }, [writeError]);
+
   const handleImageChange = (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
-    if (file) {
-      const url = URL.createObjectURL(file);
-      setImagePreview(url);
-    }
+    if (!file) return;
+    const reader = new FileReader();
+    reader.onloadend = () => setImagePreview(reader.result as string);
+    reader.readAsDataURL(file);
   };
 
   const addTrait = () => setTraits([...traits, { type: "", value: "" }]);
@@ -72,16 +105,47 @@ export default function CreateNFT() {
     setTraits(updated);
   };
 
-  const onSubmit = async (data: CreateForm) => {
-    if (!isConnected) return;
-    setIsMinting(true);
-    await new Promise((r) => setTimeout(r, 2500));
-    setIsMinting(false);
-    setMinted(true);
-    toast({
-      title: "NFT Minted!",
-      description: `${data.name} has been minted on Arc Testnet`,
+  const onSubmit = (data: CreateForm) => {
+    if (!isConnected || !address) return;
+
+    if (!CONTRACTS_DEPLOYED) {
+      toast({
+        title: "Contracts not deployed",
+        description: "Set VITE_NFT_CONTRACT_ADDRESS env var after deploying to Arc Testnet",
+        variant: "destructive",
+      });
+      return;
+    }
+
+    const metadata = {
+      name: data.name,
+      description: data.description,
+      image: imagePreview || `https://picsum.photos/seed/${Date.now()}/500/500`,
+      attributes: traits
+        .filter((t) => t.type.trim() && t.value.trim())
+        .map((t) => ({ trait_type: t.type, value: t.value })),
+      ...(data.externalLink ? { external_url: data.externalLink } : {}),
+    };
+
+    const tokenURI = `data:application/json;base64,${btoa(
+      unescape(encodeURIComponent(JSON.stringify(metadata)))
+    )}`;
+
+    writeContract({
+      address: ARC_NFT_ADDRESS,
+      abi: ARC_NFT_ABI,
+      functionName: "mint",
+      args: [address, tokenURI],
+      chainId: arcTestnet.id,
     });
+  };
+
+  const handleMintAnother = () => {
+    setMintedTx(null);
+    setImagePreview(null);
+    setTraits([{ type: "", value: "" }]);
+    form.reset();
+    resetWrite();
   };
 
   return (
@@ -102,19 +166,56 @@ export default function CreateNFT() {
           <WalletStatus />
         </div>
 
-        {minted && (
-          <div className="mb-6 p-4 rounded-xl bg-primary/10 border border-primary/30 text-primary flex items-center gap-3">
-            <Zap className="w-5 h-5 shrink-0" />
+        {/* Contracts not deployed warning */}
+        {!CONTRACTS_DEPLOYED && (
+          <div className="mb-6 p-4 rounded-xl bg-amber-500/10 border border-amber-500/30 flex items-start gap-3" data-testid="banner-contracts-not-deployed">
+            <AlertCircle className="w-5 h-5 text-amber-400 shrink-0 mt-0.5" />
+            <div className="text-sm">
+              <p className="font-semibold text-amber-400">Contracts not yet deployed</p>
+              <p className="text-muted-foreground mt-1">
+                The ArcNFT contract needs to be deployed to Arc Testnet and the address set as{" "}
+                <code className="font-mono text-xs bg-muted px-1 py-0.5 rounded">VITE_NFT_CONTRACT_ADDRESS</code>{" "}
+                before minting goes live. See the Deploy tab for instructions.
+              </p>
+            </div>
+          </div>
+        )}
+
+        {/* Success banner */}
+        {mintedTx && (
+          <div className="mb-6 p-4 rounded-xl bg-primary/10 border border-primary/30 flex items-start gap-3" data-testid="banner-minted">
+            <CheckCircle className="w-5 h-5 text-primary shrink-0 mt-0.5" />
             <div>
-              <p className="font-semibold">NFT Minted Successfully!</p>
+              <p className="font-semibold text-primary">NFT Minted Successfully!</p>
               <a
-                href={`https://testnet.arcscan.app`}
+                href={`https://testnet.arcscan.app/tx/${mintedTx}`}
                 target="_blank"
                 rel="noopener noreferrer"
-                className="text-sm underline flex items-center gap-1 mt-0.5"
+                className="text-sm text-primary underline flex items-center gap-1 mt-0.5"
                 data-testid="link-view-minted"
               >
-                View on Arc Explorer <ExternalLink className="w-3 h-3" />
+                View transaction on Arc Explorer <ExternalLink className="w-3 h-3" />
+              </a>
+              <Button variant="outline" size="sm" className="mt-3" onClick={handleMintAnother}>
+                Mint another NFT
+              </Button>
+            </div>
+          </div>
+        )}
+
+        {/* Transaction pending */}
+        {txHash && !isConfirmed && (
+          <div className="mb-6 p-4 rounded-xl bg-blue-500/10 border border-blue-500/30 flex items-center gap-3" data-testid="banner-confirming">
+            <Loader2 className="w-5 h-5 text-blue-400 animate-spin shrink-0" />
+            <div className="text-sm">
+              <p className="font-semibold text-blue-400">Transaction submitted — waiting for confirmation</p>
+              <a
+                href={`https://testnet.arcscan.app/tx/${txHash}`}
+                target="_blank"
+                rel="noopener noreferrer"
+                className="text-xs text-blue-400/70 font-mono underline mt-0.5 block"
+              >
+                {txHash.slice(0, 20)}...{txHash.slice(-8)}
               </a>
             </div>
           </div>
@@ -156,11 +257,25 @@ export default function CreateNFT() {
             <div className="mt-4 p-3 rounded-xl bg-muted/40 space-y-2 text-xs text-muted-foreground">
               <div className="flex items-start gap-1.5">
                 <Info className="w-3.5 h-3.5 shrink-0 mt-0.5 text-primary" />
-                <p>Minting on <span className="text-primary font-medium">Arc Testnet</span>. Gas fees are paid in USDC.</p>
+                <p>
+                  Minting on <span className="text-primary font-medium">Arc Testnet</span>. Gas fees are paid in USDC.
+                </p>
               </div>
-              <div className="flex items-center gap-2">
-                <span>Chain ID:</span>
-                <Badge variant="outline" className="font-mono text-xs py-0">{arcTestnet.id}</Badge>
+              <div className="flex justify-between">
+                <span>Chain ID</span>
+                <span className="font-mono text-foreground">5042002</span>
+              </div>
+              <div className="flex justify-between">
+                <span>Contract</span>
+                <span className="font-mono text-foreground">
+                  {CONTRACTS_DEPLOYED
+                    ? `${ARC_NFT_ADDRESS.slice(0, 8)}...`
+                    : "Not deployed"}
+                </span>
+              </div>
+              <div className="flex justify-between">
+                <span>Creator fee</span>
+                <span className="font-mono text-foreground">{form.watch("royalty") || "2.5"}%</span>
               </div>
             </div>
           </div>
@@ -168,7 +283,7 @@ export default function CreateNFT() {
           {/* Form */}
           <div className="lg:col-span-3">
             <Form {...form}>
-              <form onSubmit={form.handleSubmit(onSubmit)} className="space-y-5">
+              <form onSubmit={form.handleSubmit(onSubmit)} className="space-y-4">
                 <FormField
                   control={form.control}
                   name="name"
@@ -191,9 +306,10 @@ export default function CreateNFT() {
                       <FormLabel>Description *</FormLabel>
                       <FormControl>
                         <textarea
-                          className="w-full min-h-[100px] rounded-lg border border-input bg-background px-3 py-2 text-sm placeholder:text-muted-foreground focus:outline-none focus:ring-2 focus:ring-ring resize-none"
-                          placeholder="Describe your NFT..."
                           {...field}
+                          rows={3}
+                          placeholder="Describe your NFT..."
+                          className="w-full px-3 py-2 rounded-md border border-input bg-background text-sm ring-offset-background focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring resize-none"
                           data-testid="input-nft-description"
                         />
                       </FormControl>
@@ -209,14 +325,18 @@ export default function CreateNFT() {
                     <FormItem>
                       <FormLabel>Collection *</FormLabel>
                       <FormControl>
-                        <Input placeholder="Collection name or contract address" {...field} data-testid="input-nft-collection" />
+                        <Input
+                          placeholder="Collection name or contract address"
+                          {...field}
+                          data-testid="input-nft-collection"
+                        />
                       </FormControl>
                       <FormMessage />
                     </FormItem>
                   )}
                 />
 
-                <div className="grid grid-cols-2 gap-4">
+                <div className="grid grid-cols-2 gap-3">
                   <FormField
                     control={form.control}
                     name="price"
@@ -224,7 +344,14 @@ export default function CreateNFT() {
                       <FormItem>
                         <FormLabel>List Price (USDC)</FormLabel>
                         <FormControl>
-                          <Input type="number" placeholder="0.00" step="0.01" {...field} data-testid="input-nft-price" />
+                          <Input
+                            type="number"
+                            placeholder="0.00"
+                            min="0"
+                            step="0.01"
+                            {...field}
+                            data-testid="input-nft-price"
+                          />
                         </FormControl>
                         <FormMessage />
                       </FormItem>
@@ -237,7 +364,15 @@ export default function CreateNFT() {
                       <FormItem>
                         <FormLabel>Royalty %</FormLabel>
                         <FormControl>
-                          <Input type="number" placeholder="2.5" min="0" max="50" step="0.5" {...field} data-testid="input-nft-royalty" />
+                          <Input
+                            type="number"
+                            placeholder="2.5"
+                            min="0"
+                            max="10"
+                            step="0.5"
+                            {...field}
+                            data-testid="input-nft-royalty"
+                          />
                         </FormControl>
                         <FormMessage />
                       </FormItem>
@@ -252,7 +387,7 @@ export default function CreateNFT() {
                     <FormItem>
                       <FormLabel>External Link (optional)</FormLabel>
                       <FormControl>
-                        <Input placeholder="https://yoursite.com" {...field} data-testid="input-nft-external-link" />
+                        <Input placeholder="https://yoursite.com/nft" {...field} data-testid="input-nft-external-link" />
                       </FormControl>
                       <FormMessage />
                     </FormItem>
@@ -305,18 +440,24 @@ export default function CreateNFT() {
                   type="submit"
                   className="w-full gap-2 font-semibold arc-glow"
                   size="lg"
-                  disabled={!isConnected || isMinting}
+                  disabled={!isConnected || isMinting || !!mintedTx}
                   data-testid="button-mint-nft"
                 >
                   {isMinting ? (
-                    <><Zap className="w-4 h-4 animate-pulse" /> Minting on Arc Testnet...</>
+                    <>
+                      <Loader2 className="w-4 h-4 animate-spin" />
+                      {isSubmitting ? "Confirm in wallet…" : "Confirming on Arc…"}
+                    </>
                   ) : (
-                    <><Zap className="w-4 h-4" /> Mint NFT</>
+                    <>
+                      <Zap className="w-4 h-4" />
+                      {!isConnected ? "Connect Wallet to Mint" : "Mint NFT"}
+                    </>
                   )}
                 </Button>
 
                 {!isConnected && (
-                  <p className="text-sm text-muted-foreground text-center">
+                  <p className="text-xs text-center text-muted-foreground">
                     Connect your wallet to mint on Arc Testnet
                   </p>
                 )}
@@ -324,7 +465,93 @@ export default function CreateNFT() {
             </Form>
           </div>
         </div>
+
+        {/* Deploy guide */}
+        <DeployGuide />
       </motion.div>
+    </div>
+  );
+}
+
+function DeployGuide() {
+  const [open, setOpen] = useState(false);
+
+  return (
+    <div className="mt-10 rounded-xl border border-border/60 bg-card overflow-hidden">
+      <button
+        onClick={() => setOpen(!open)}
+        className="w-full flex items-center justify-between px-5 py-4 text-sm font-semibold hover:bg-muted/30 transition-colors"
+        data-testid="button-toggle-deploy-guide"
+      >
+        <span className="flex items-center gap-2">
+          <Zap className="w-4 h-4 text-primary" />
+          Deployment Guide — 3 steps to go live on Arc Testnet
+        </span>
+        <span className="text-muted-foreground">{open ? "▲" : "▼"}</span>
+      </button>
+
+      {open && (
+        <div className="px-5 pb-6 space-y-6 text-sm">
+          {/* Step 1 */}
+          <div>
+            <div className="flex items-center gap-2 mb-2">
+              <span className="w-6 h-6 rounded-full bg-primary text-primary-foreground text-xs font-bold flex items-center justify-center">1</span>
+              <h3 className="font-semibold">Get a WalletConnect Project ID</h3>
+            </div>
+            <p className="text-muted-foreground mb-2">Required for mobile wallets (MetaMask mobile, Rainbow, etc.).</p>
+            <ol className="list-decimal list-inside space-y-1 text-muted-foreground ml-2">
+              <li>Go to <a href="https://cloud.reown.com" target="_blank" rel="noopener noreferrer" className="text-primary underline">cloud.reown.com</a> → sign up free</li>
+              <li>Create a new project → copy the <strong>Project ID</strong></li>
+              <li>In Replit → Secrets → add <code className="bg-muted px-1 rounded font-mono">VITE_WALLETCONNECT_PROJECT_ID</code> = your ID</li>
+            </ol>
+          </div>
+
+          {/* Step 2 */}
+          <div>
+            <div className="flex items-center gap-2 mb-2">
+              <span className="w-6 h-6 rounded-full bg-primary text-primary-foreground text-xs font-bold flex items-center justify-center">2</span>
+              <h3 className="font-semibold">Deploy contracts to Arc Testnet</h3>
+            </div>
+            <p className="text-muted-foreground mb-2">The Solidity source is ready in <code className="bg-muted px-1 rounded font-mono">src/lib/contracts.ts</code>. Easiest way:</p>
+            <ol className="list-decimal list-inside space-y-1 text-muted-foreground ml-2">
+              <li>Open <a href="https://remix.ethereum.org" target="_blank" rel="noopener noreferrer" className="text-primary underline">remix.ethereum.org</a></li>
+              <li>Create <code className="bg-muted px-1 rounded font-mono">ArcContracts.sol</code>, paste the source from contracts.ts</li>
+              <li>Compile with Solidity <strong>0.8.20</strong></li>
+              <li>Deploy tab → Environment: <strong>Injected Provider</strong> (MetaMask on Arc Testnet)</li>
+              <li>Deploy <strong>ArcNFT</strong> first, then <strong>ArcMarketplace</strong></li>
+              <li>Copy both deployed addresses</li>
+            </ol>
+            <div className="mt-3 p-3 rounded-lg bg-muted/60 font-mono text-xs space-y-1">
+              <p className="text-muted-foreground"># Arc Testnet RPC (add to MetaMask manually)</p>
+              <p>Network: Arc Testnet</p>
+              <p>RPC URL: https://rpc.testnet.arc.network</p>
+              <p>Chain ID: 5042002</p>
+              <p>Symbol: USDC</p>
+              <p>Explorer: https://testnet.arcscan.app</p>
+            </div>
+          </div>
+
+          {/* Step 3 */}
+          <div>
+            <div className="flex items-center gap-2 mb-2">
+              <span className="w-6 h-6 rounded-full bg-primary text-primary-foreground text-xs font-bold flex items-center justify-center">3</span>
+              <h3 className="font-semibold">Add contract addresses to Replit Secrets</h3>
+            </div>
+            <p className="text-muted-foreground mb-2">In Replit → Secrets panel, add:</p>
+            <div className="p-3 rounded-lg bg-muted/60 font-mono text-xs space-y-1">
+              <p>VITE_NFT_CONTRACT_ADDRESS = 0xYourArcNFTAddress</p>
+              <p>VITE_MARKETPLACE_ADDRESS = 0xYourMarketplaceAddress</p>
+            </div>
+            <p className="text-muted-foreground mt-2">Then restart the workflow — the app will detect the contracts and unlock real minting and buying.</p>
+          </div>
+
+          <div className="p-3 rounded-lg bg-primary/5 border border-primary/20 text-primary text-xs">
+            <strong>Need testnet USDC?</strong> Get it from the Arc Testnet faucet at{" "}
+            <a href="https://faucet.arc.io" target="_blank" rel="noopener noreferrer" className="underline">faucet.arc.io</a>{" "}
+            to cover gas fees on your transactions.
+          </div>
+        </div>
+      )}
     </div>
   );
 }

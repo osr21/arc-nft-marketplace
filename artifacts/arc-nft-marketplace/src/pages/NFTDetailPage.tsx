@@ -1,7 +1,11 @@
-import { useState, useMemo } from "react";
+import { useState, useMemo, useEffect } from "react";
 import { useParams, Link } from "wouter";
 import { motion } from "framer-motion";
-import { ArrowLeft, Heart, Share2, ExternalLink, BadgeCheck, Zap, Clock, ShoppingCart, Tag, RefreshCw, ChevronDown, ChevronUp, Eye } from "lucide-react";
+import {
+  ArrowLeft, Heart, Share2, ExternalLink, BadgeCheck, Zap,
+  Clock, ShoppingCart, Tag, ChevronDown, ChevronUp, Eye,
+  Loader2, CheckCircle, AlertCircle,
+} from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
 import { Input } from "@/components/ui/input";
@@ -12,12 +16,19 @@ import {
   DialogTitle,
   DialogTrigger,
 } from "@/components/ui/dialog";
-import { useAccount } from "wagmi";
+import { useAccount, useWriteContract, useWaitForTransactionReceipt } from "wagmi";
+import { parseUnits } from "viem";
 import WalletStatus from "@/components/WalletStatus";
 import NFTCard from "@/components/NFTCard";
 import { nftItems, collections } from "@/lib/mockData";
 import { shortenAddress } from "@/lib/utils";
 import { useToast } from "@/hooks/use-toast";
+import { arcTestnet } from "@/lib/wagmi";
+import {
+  MARKETPLACE_ABI,
+  MARKETPLACE_ADDRESS,
+  CONTRACTS_DEPLOYED,
+} from "@/lib/contracts";
 
 const rarityColors: Record<string, string> = {
   Common: "text-muted-foreground",
@@ -36,7 +47,7 @@ export default function NFTDetailPage() {
   const [showTraits, setShowTraits] = useState(true);
   const [showDetails, setShowDetails] = useState(true);
   const [imgError, setImgError] = useState(false);
-  const [buyLoading, setBuyLoading] = useState(false);
+  const [offerDialogOpen, setOfferDialogOpen] = useState(false);
 
   const nft = useMemo(
     () => nftItems.find((n) => n.collectionId === collectionId && n.tokenId === parseInt(tokenId)),
@@ -48,6 +59,68 @@ export default function NFTDetailPage() {
     [collectionId, nft]
   );
 
+  // Buy contract call
+  const {
+    writeContract: writeBuy,
+    data: buyTxHash,
+    isPending: isBuySubmitting,
+    error: buyError,
+  } = useWriteContract();
+
+  const { isLoading: isBuyConfirming, isSuccess: isBuyConfirmed } =
+    useWaitForTransactionReceipt({ hash: buyTxHash });
+
+  // Offer contract call
+  const {
+    writeContract: writeOffer,
+    data: offerTxHash,
+    isPending: isOfferSubmitting,
+    error: offerError,
+  } = useWriteContract();
+
+  const { isLoading: isOfferConfirming, isSuccess: isOfferConfirmed } =
+    useWaitForTransactionReceipt({ hash: offerTxHash });
+
+  useEffect(() => {
+    if (isBuyConfirmed && buyTxHash) {
+      toast({
+        title: "Purchase confirmed!",
+        description: `You now own ${nft?.name}`,
+      });
+    }
+  }, [isBuyConfirmed, buyTxHash]);
+
+  useEffect(() => {
+    if (buyError) {
+      toast({
+        title: "Purchase failed",
+        description: (buyError as Error).message?.slice(0, 120) || "Transaction rejected",
+        variant: "destructive",
+      });
+    }
+  }, [buyError]);
+
+  useEffect(() => {
+    if (isOfferConfirmed) {
+      toast({
+        title: "Offer submitted!",
+        description: `Your offer of ${offerAmount} USDC has been sent on-chain`,
+      });
+      setOfferDialogOpen(false);
+      setOfferAmount("");
+    }
+  }, [isOfferConfirmed]);
+
+  useEffect(() => {
+    if (offerError) {
+      toast({
+        title: "Offer failed",
+        description: (offerError as Error).message?.slice(0, 120) || "Transaction rejected",
+        variant: "destructive",
+      });
+    }
+  }, [offerError]);
+
   if (!nft || !collection) {
     return (
       <div className="max-w-7xl mx-auto px-4 py-20 text-center">
@@ -57,26 +130,41 @@ export default function NFTDetailPage() {
     );
   }
 
-  const handleBuy = async () => {
-    if (!isConnected) return;
-    setBuyLoading(true);
-    await new Promise((r) => setTimeout(r, 1500));
-    setBuyLoading(false);
-    toast({
-      title: "Purchase initiated!",
-      description: `Buying ${nft.name} for ${nft.price} USDC on Arc Testnet`,
+  const handleBuy = () => {
+    if (!isConnected || !CONTRACTS_DEPLOYED) return;
+    writeBuy({
+      address: MARKETPLACE_ADDRESS,
+      abi: MARKETPLACE_ABI,
+      functionName: "buyItem",
+      args: [nft.contractAddress as `0x${string}`, BigInt(nft.tokenId)],
+      value: parseUnits(nft.price, 6),
+      chainId: arcTestnet.id,
     });
   };
 
   const handleOffer = () => {
-    if (!offerAmount || parseFloat(offerAmount) <= 0) return;
-    toast({
-      title: "Offer submitted!",
-      description: `Your offer of ${offerAmount} USDC has been submitted`,
+    if (!offerAmount || parseFloat(offerAmount) <= 0 || !isConnected) return;
+    if (!CONTRACTS_DEPLOYED) {
+      toast({
+        title: "Contracts not deployed",
+        description: "Set VITE_MARKETPLACE_ADDRESS env var to enable offers",
+        variant: "destructive",
+      });
+      return;
+    }
+    writeOffer({
+      address: MARKETPLACE_ADDRESS,
+      abi: MARKETPLACE_ABI,
+      functionName: "makeOffer",
+      args: [nft.contractAddress as `0x${string}`, BigInt(nft.tokenId), parseUnits(offerAmount, 6)],
+      value: parseUnits(offerAmount, 6),
+      chainId: arcTestnet.id,
     });
   };
 
   const isAuction = !!nft.auctionEnd;
+  const isBuying = isBuySubmitting || isBuyConfirming;
+  const isOffering = isOfferSubmitting || isOfferConfirming;
 
   return (
     <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-8">
@@ -88,6 +176,14 @@ export default function NFTDetailPage() {
       >
         <ArrowLeft className="w-4 h-4" /> {collection.name}
       </Link>
+
+      {/* Contracts not deployed notice */}
+      {!CONTRACTS_DEPLOYED && (
+        <div className="mb-6 p-3 rounded-xl bg-amber-500/10 border border-amber-500/30 flex items-center gap-2 text-xs text-amber-400" data-testid="banner-contracts-warning">
+          <AlertCircle className="w-4 h-4 shrink-0" />
+          Contracts not deployed — buy/offer buttons are disabled. Deploy to Arc Testnet and set env vars to enable.
+        </div>
+      )}
 
       <div className="grid lg:grid-cols-2 gap-10">
         {/* Left: Image */}
@@ -208,6 +304,25 @@ export default function NFTDetailPage() {
               <WalletStatus />
             </div>
 
+            {/* Buy confirmed banner */}
+            {isBuyConfirmed && (
+              <div className="mb-4 p-3 rounded-xl bg-primary/10 border border-primary/30 flex items-center gap-2 text-sm text-primary" data-testid="banner-buy-confirmed">
+                <CheckCircle className="w-4 h-4 shrink-0" />
+                Purchase confirmed!{" "}
+                <a href={`https://testnet.arcscan.app/tx/${buyTxHash}`} target="_blank" rel="noopener noreferrer" className="underline text-xs ml-1">
+                  View tx
+                </a>
+              </div>
+            )}
+
+            {/* Buy tx pending */}
+            {buyTxHash && !isBuyConfirmed && (
+              <div className="mb-4 p-3 rounded-xl bg-blue-500/10 border border-blue-500/30 flex items-center gap-2 text-sm text-blue-400" data-testid="banner-buy-pending">
+                <Loader2 className="w-4 h-4 animate-spin shrink-0" />
+                Transaction submitted — waiting for confirmation…
+              </div>
+            )}
+
             {/* Price + Buy */}
             <div className="rounded-xl border border-border/60 bg-card p-5 mb-4">
               {isAuction ? (
@@ -227,7 +342,11 @@ export default function NFTDetailPage() {
                       <p className="text-sm font-medium">{new Date(nft.auctionEnd!).toLocaleDateString()}</p>
                     </div>
                   </div>
-                  <Button className="w-full gap-2 font-semibold arc-glow" disabled={!isConnected} data-testid="button-place-bid">
+                  <Button
+                    className="w-full gap-2 font-semibold arc-glow"
+                    disabled={!isConnected || !CONTRACTS_DEPLOYED || isBuying}
+                    data-testid="button-place-bid"
+                  >
                     <Zap className="w-4 h-4" /> Place Bid
                   </Button>
                 </>
@@ -241,11 +360,16 @@ export default function NFTDetailPage() {
                     <Button
                       className="w-full gap-2 font-semibold arc-glow mb-3"
                       onClick={handleBuy}
-                      disabled={!isConnected || buyLoading}
+                      disabled={!isConnected || !CONTRACTS_DEPLOYED || isBuying || isBuyConfirmed}
                       data-testid="button-buy-now"
                     >
-                      {buyLoading ? (
-                        <><RefreshCw className="w-4 h-4 animate-spin" /> Processing...</>
+                      {isBuying ? (
+                        <>
+                          <Loader2 className="w-4 h-4 animate-spin" />
+                          {isBuySubmitting ? "Confirm in wallet…" : "Confirming on Arc…"}
+                        </>
+                      ) : isBuyConfirmed ? (
+                        <><CheckCircle className="w-4 h-4" /> Purchased!</>
                       ) : (
                         <><ShoppingCart className="w-4 h-4" /> Buy Now</>
                       )}
@@ -259,9 +383,14 @@ export default function NFTDetailPage() {
               )}
 
               {/* Make Offer */}
-              <Dialog>
+              <Dialog open={offerDialogOpen} onOpenChange={setOfferDialogOpen}>
                 <DialogTrigger asChild>
-                  <Button variant="outline" className="w-full gap-2" disabled={!isConnected} data-testid="button-make-offer">
+                  <Button
+                    variant="outline"
+                    className="w-full gap-2"
+                    disabled={!isConnected || !CONTRACTS_DEPLOYED}
+                    data-testid="button-make-offer"
+                  >
                     <Tag className="w-4 h-4" /> Make Offer
                   </Button>
                 </DialogTrigger>
@@ -283,9 +412,24 @@ export default function NFTDetailPage() {
                     <p className="text-xs text-muted-foreground">
                       Floor price: {collection.floorPrice} USDC · Last sale: {nft.lastSale} USDC
                     </p>
-                    <Button className="w-full arc-glow" onClick={handleOffer} data-testid="button-submit-offer">
-                      Submit Offer
+                    <Button
+                      className="w-full arc-glow"
+                      onClick={handleOffer}
+                      disabled={isOffering || !offerAmount || parseFloat(offerAmount) <= 0}
+                      data-testid="button-submit-offer"
+                    >
+                      {isOffering ? (
+                        <>
+                          <Loader2 className="w-4 h-4 animate-spin mr-2" />
+                          {isOfferSubmitting ? "Confirm in wallet…" : "Confirming…"}
+                        </>
+                      ) : (
+                        "Submit Offer"
+                      )}
                     </Button>
+                    {offerTxHash && !isOfferConfirmed && (
+                      <p className="text-xs text-center text-muted-foreground font-mono truncate">{offerTxHash}</p>
+                    )}
                   </div>
                 </DialogContent>
               </Dialog>
@@ -310,6 +454,7 @@ export default function NFTDetailPage() {
                     { label: "Chain", value: "Arc Testnet" },
                     { label: "Chain ID", value: nft.chainId.toString(), mono: true },
                     { label: "Creator Fees", value: "2.5%" },
+                    { label: "Last Sale", value: `${nft.lastSale} USDC` },
                   ].map((d) => (
                     <div key={d.label} className="flex justify-between items-center">
                       <span className="text-muted-foreground">{d.label}</span>
