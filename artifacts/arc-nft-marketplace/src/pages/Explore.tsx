@@ -205,6 +205,7 @@ export default function Explore() {
                     <ListedNFTCard
                       nft={nft}
                       onBought={refresh}
+                      onCancelled={refresh}
                       className={view === "list" ? "flex-row" : ""}
                     />
                   </motion.div>

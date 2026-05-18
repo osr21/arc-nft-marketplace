@@ -120,7 +120,7 @@ export default function Home() {
                 ))
               )}
               {CONTRACTS_DEPLOYED && !listingsLoading && listedNFTs.slice(0, 4).map((nft) => (
-                <ListedNFTCard key={nft.tokenId} nft={nft} onBought={() => queryClient.invalidateQueries()} />
+                <ListedNFTCard key={nft.tokenId} nft={nft} onBought={() => queryClient.invalidateQueries()} onCancelled={() => queryClient.invalidateQueries()} />
               ))}
               {CONTRACTS_DEPLOYED && !listingsLoading && listedNFTs.length === 0 && (
                 <div className="col-span-2 flex flex-col items-center justify-center aspect-video rounded-xl border border-dashed border-border/60 bg-muted/20 gap-3 text-muted-foreground">
@@ -258,7 +258,7 @@ export default function Home() {
                   viewport={{ once: true }}
                   variants={fadeUp}
                 >
-                  <ListedNFTCard nft={nft} onBought={() => queryClient.invalidateQueries()} />
+                  <ListedNFTCard nft={nft} onBought={() => queryClient.invalidateQueries()} onCancelled={() => queryClient.invalidateQueries()} />
                 </motion.div>
               ))}
             </div>
