@@ -496,14 +496,16 @@ function DeployGuide() {
           <div>
             <div className="flex items-center gap-2 mb-2">
               <span className="w-6 h-6 rounded-full bg-primary text-primary-foreground text-xs font-bold flex items-center justify-center">1</span>
-              <h3 className="font-semibold">Get a WalletConnect Project ID</h3>
+              <h3 className="font-semibold">Add Arc Testnet to MetaMask or Rabby</h3>
             </div>
-            <p className="text-muted-foreground mb-2">Required for mobile wallets (MetaMask mobile, Rainbow, etc.).</p>
-            <ol className="list-decimal list-inside space-y-1 text-muted-foreground ml-2">
-              <li>Go to <a href="https://cloud.reown.com" target="_blank" rel="noopener noreferrer" className="text-primary underline">cloud.reown.com</a> → sign up free</li>
-              <li>Create a new project → copy the <strong>Project ID</strong></li>
-              <li>In Replit → Secrets → add <code className="bg-muted px-1 rounded font-mono">VITE_WALLETCONNECT_PROJECT_ID</code> = your ID</li>
-            </ol>
+            <p className="text-muted-foreground mb-2">The app supports MetaMask and Rabby wallet. Add Arc Testnet manually if it's not already there:</p>
+            <div className="p-3 rounded-lg bg-muted/60 font-mono text-xs space-y-1">
+              <p>Network Name: Arc Testnet</p>
+              <p>RPC URL: https://rpc.testnet.arc.network</p>
+              <p>Chain ID: 5042002</p>
+              <p>Currency Symbol: USDC</p>
+              <p>Block Explorer: https://testnet.arcscan.app</p>
+            </div>
           </div>
 
           {/* Step 2 */}

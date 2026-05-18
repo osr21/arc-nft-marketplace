@@ -1,6 +1,11 @@
-import { http } from "wagmi";
+import { createConfig, http } from "wagmi";
 import { defineChain } from "viem";
-import { getDefaultConfig } from "@rainbow-me/rainbowkit";
+import { connectorsForWallets } from "@rainbow-me/rainbowkit";
+import {
+  metaMaskWallet,
+  rabbyWallet,
+  injectedWallet,
+} from "@rainbow-me/rainbowkit/wallets";
 
 export const arcTestnet = defineChain({
   id: 5042002,
@@ -43,12 +48,21 @@ export const arcMainnet = defineChain({
   testnet: false,
 });
 
-const walletConnectProjectId =
-  import.meta.env.VITE_WALLETCONNECT_PROJECT_ID || "arc-nft-marketplace";
+const connectors = connectorsForWallets(
+  [
+    {
+      groupName: "Supported Wallets",
+      wallets: [metaMaskWallet, rabbyWallet, injectedWallet],
+    },
+  ],
+  {
+    appName: "ArcMarket — NFT Marketplace on Arc Testnet",
+    projectId: "arcmarket-injected-only",
+  }
+);
 
-export const config = getDefaultConfig({
-  appName: "ArcMarket — NFT Marketplace",
-  projectId: walletConnectProjectId,
+export const config = createConfig({
+  connectors,
   chains: [arcTestnet, arcMainnet],
   transports: {
     [arcTestnet.id]: http("https://rpc.testnet.arc.network"),
