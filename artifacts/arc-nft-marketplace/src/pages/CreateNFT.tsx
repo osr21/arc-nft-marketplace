@@ -108,7 +108,10 @@ export default function CreateNFT() {
     const img = new Image();
     const objectUrl = URL.createObjectURL(file);
     img.onload = () => {
-      const MAX = 400;
+      // Mint calldata gas = ~16 gas per non-zero byte.
+      // A 200×200 JPEG @0.65 ≈ 5–10 KB → ~80K–160K gas for calldata alone,
+      // well within the 3M gas ceiling set on the writeContract call below.
+      const MAX = 200;
       const scale = Math.min(1, MAX / Math.max(img.width, img.height));
       const w = Math.round(img.width * scale);
       const h = Math.round(img.height * scale);
@@ -118,7 +121,7 @@ export default function CreateNFT() {
       const ctx = canvas.getContext("2d");
       if (!ctx) return;
       ctx.drawImage(img, 0, 0, w, h);
-      const compressed = canvas.toDataURL("image/jpeg", 0.75);
+      const compressed = canvas.toDataURL("image/jpeg", 0.65);
       setImagePreview(compressed);
       URL.revokeObjectURL(objectUrl);
     };
@@ -178,9 +181,9 @@ export default function CreateNFT() {
       functionName: "mint",
       args: [address, tokenURI],
       chainId: arcTestnet.id,
-      // Explicit gas limit — auto-estimation fails when tokenURI is large.
-      // 500_000 gas covers a typical mint with metadata; Arc Testnet is generous.
-      gas: 500_000n,
+      // Explicit gas ceiling: 16 gas/byte × ~10 KB tokenURI ≈ 160K for calldata,
+      // plus ~100K execution = ~260K typical. 3M gives comfortable headroom.
+      gas: 3_000_000n,
     });
   };
 
