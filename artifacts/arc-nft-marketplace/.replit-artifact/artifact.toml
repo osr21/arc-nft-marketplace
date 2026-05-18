@@ -1,0 +1,31 @@
+kind = "web"
+previewPath = "/"
+title = "Arc NFT Marketplace"
+version = "1.0.0"
+id = "artifacts/arc-nft-marketplace"
+router = "path"
+
+[[integratedSkills]]
+name = "react-vite"
+version = "1.0.0"
+
+[[services]]
+name = "web"
+paths = [ "/" ]
+localPort = 22131
+
+[services.development]
+run = "pnpm --filter @workspace/arc-nft-marketplace run dev"
+
+[services.production]
+build = [ "pnpm", "--filter", "@workspace/arc-nft-marketplace", "run", "build" ]
+publicDir = "artifacts/arc-nft-marketplace/dist/public"
+serve = "static"
+
+[[services.production.rewrites]]
+from = "/*"
+to = "/index.html"
+
+[services.env]
+PORT = "22131"
+BASE_PATH = "/"

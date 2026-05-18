@@ -1,0 +1,348 @@
+import { useState, useMemo } from "react";
+import { useParams, Link } from "wouter";
+import { motion } from "framer-motion";
+import { ArrowLeft, Heart, Share2, ExternalLink, BadgeCheck, Zap, Clock, ShoppingCart, Tag, RefreshCw, ChevronDown, ChevronUp, Eye } from "lucide-react";
+import { Button } from "@/components/ui/button";
+import { Badge } from "@/components/ui/badge";
+import { Input } from "@/components/ui/input";
+import {
+  Dialog,
+  DialogContent,
+  DialogHeader,
+  DialogTitle,
+  DialogTrigger,
+} from "@/components/ui/dialog";
+import { useAccount } from "wagmi";
+import WalletStatus from "@/components/WalletStatus";
+import NFTCard from "@/components/NFTCard";
+import { nftItems, collections } from "@/lib/mockData";
+import { shortenAddress } from "@/lib/utils";
+import { useToast } from "@/hooks/use-toast";
+
+const rarityColors: Record<string, string> = {
+  Common: "text-muted-foreground",
+  Uncommon: "text-emerald-400",
+  Rare: "text-blue-400",
+  Epic: "text-purple-400",
+  Legendary: "text-amber-400",
+};
+
+export default function NFTDetailPage() {
+  const { collectionId, tokenId } = useParams<{ collectionId: string; tokenId: string }>();
+  const { isConnected } = useAccount();
+  const { toast } = useToast();
+  const [liked, setLiked] = useState(false);
+  const [offerAmount, setOfferAmount] = useState("");
+  const [showTraits, setShowTraits] = useState(true);
+  const [showDetails, setShowDetails] = useState(true);
+  const [imgError, setImgError] = useState(false);
+  const [buyLoading, setBuyLoading] = useState(false);
+
+  const nft = useMemo(
+    () => nftItems.find((n) => n.collectionId === collectionId && n.tokenId === parseInt(tokenId)),
+    [collectionId, tokenId]
+  );
+  const collection = useMemo(() => collections.find((c) => c.id === collectionId), [collectionId]);
+  const otherNFTs = useMemo(
+    () => nftItems.filter((n) => n.collectionId === collectionId && n.id !== nft?.id).slice(0, 6),
+    [collectionId, nft]
+  );
+
+  if (!nft || !collection) {
+    return (
+      <div className="max-w-7xl mx-auto px-4 py-20 text-center">
+        <h2 className="text-2xl font-bold mb-4">NFT not found</h2>
+        <Button asChild><Link href="/explore">Back to Explore</Link></Button>
+      </div>
+    );
+  }
+
+  const handleBuy = async () => {
+    if (!isConnected) return;
+    setBuyLoading(true);
+    await new Promise((r) => setTimeout(r, 1500));
+    setBuyLoading(false);
+    toast({
+      title: "Purchase initiated!",
+      description: `Buying ${nft.name} for ${nft.price} USDC on Arc Testnet`,
+    });
+  };
+
+  const handleOffer = () => {
+    if (!offerAmount || parseFloat(offerAmount) <= 0) return;
+    toast({
+      title: "Offer submitted!",
+      description: `Your offer of ${offerAmount} USDC has been submitted`,
+    });
+  };
+
+  const isAuction = !!nft.auctionEnd;
+
+  return (
+    <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-8">
+      {/* Back */}
+      <Link
+        href={`/collection/${collectionId}`}
+        className="inline-flex items-center gap-1.5 text-sm text-muted-foreground hover:text-foreground transition-colors mb-6"
+        data-testid="link-back-nft"
+      >
+        <ArrowLeft className="w-4 h-4" /> {collection.name}
+      </Link>
+
+      <div className="grid lg:grid-cols-2 gap-10">
+        {/* Left: Image */}
+        <div>
+          <motion.div
+            initial={{ opacity: 0, scale: 0.97 }}
+            animate={{ opacity: 1, scale: 1 }}
+            transition={{ duration: 0.4 }}
+            className="rounded-2xl overflow-hidden border border-border/60 bg-card aspect-square"
+          >
+            {!imgError ? (
+              <img
+                src={nft.image}
+                alt={nft.name}
+                className="w-full h-full object-cover"
+                onError={() => setImgError(true)}
+              />
+            ) : (
+              <div className="w-full h-full flex items-center justify-center bg-gradient-to-br from-primary/20 to-accent/20">
+                <Zap className="w-16 h-16 text-primary/40" />
+              </div>
+            )}
+          </motion.div>
+
+          {/* Traits */}
+          <div className="mt-4 rounded-xl border border-border/60 bg-card overflow-hidden">
+            <button
+              onClick={() => setShowTraits(!showTraits)}
+              className="w-full flex items-center justify-between px-4 py-3 text-sm font-semibold hover:bg-muted/30 transition-colors"
+              data-testid="button-toggle-traits"
+            >
+              <span className="flex items-center gap-2">
+                <Tag className="w-4 h-4 text-primary" /> Properties ({nft.attributes.length})
+              </span>
+              {showTraits ? <ChevronUp className="w-4 h-4" /> : <ChevronDown className="w-4 h-4" />}
+            </button>
+            {showTraits && (
+              <div className="grid grid-cols-2 sm:grid-cols-3 gap-2 p-3 pt-0">
+                {nft.attributes.map((attr) => (
+                  <div
+                    key={attr.trait_type}
+                    className="rounded-lg border border-primary/20 bg-primary/5 p-2 text-center"
+                    data-testid={`trait-${attr.trait_type.toLowerCase()}`}
+                  >
+                    <p className="text-xs text-primary uppercase font-semibold">{attr.trait_type}</p>
+                    <p className="text-sm font-medium mt-0.5">{attr.value}</p>
+                    {attr.rarity && <p className="text-xs text-muted-foreground">{attr.rarity}</p>}
+                  </div>
+                ))}
+              </div>
+            )}
+          </div>
+        </div>
+
+        {/* Right: Info */}
+        <div>
+          <motion.div
+            initial={{ opacity: 0, x: 12 }}
+            animate={{ opacity: 1, x: 0 }}
+            transition={{ duration: 0.4, delay: 0.1 }}
+          >
+            {/* Header */}
+            <div className="flex items-start justify-between gap-4 mb-4">
+              <div>
+                <Link
+                  href={`/collection/${collectionId}`}
+                  className="flex items-center gap-1.5 text-sm text-primary hover:underline mb-1"
+                >
+                  {collection.name}
+                  {collection.verified && <BadgeCheck className="w-3.5 h-3.5" />}
+                </Link>
+                <h1 className="text-2xl sm:text-3xl font-serif font-bold" data-testid="text-nft-title">
+                  {nft.name}
+                </h1>
+              </div>
+              <div className="flex gap-2">
+                <button
+                  onClick={() => setLiked(!liked)}
+                  className="flex items-center gap-1.5 px-3 py-2 rounded-lg border border-border/60 hover:bg-muted/50 transition-colors text-sm"
+                  data-testid="button-like-nft"
+                >
+                  <Heart className={`w-4 h-4 ${liked ? "fill-red-500 text-red-500" : "text-muted-foreground"}`} />
+                  {nft.likes + (liked ? 1 : 0)}
+                </button>
+                <button className="p-2 rounded-lg border border-border/60 hover:bg-muted/50 transition-colors" data-testid="button-share-nft">
+                  <Share2 className="w-4 h-4 text-muted-foreground" />
+                </button>
+              </div>
+            </div>
+
+            {/* Rarity + Views */}
+            <div className="flex items-center gap-3 mb-4">
+              <Badge variant="outline" className={rarityColors[nft.rarity]}>
+                {nft.rarity} · Rank #{nft.rarityRank}
+              </Badge>
+              <span className="flex items-center gap-1 text-xs text-muted-foreground">
+                <Eye className="w-3.5 h-3.5" /> {nft.views} views
+              </span>
+            </div>
+
+            {/* Owner */}
+            <div className="flex items-center gap-3 mb-5 p-3 rounded-xl bg-muted/30">
+              <img src={nft.ownerAvatar} alt="owner" className="w-8 h-8 rounded-full object-cover" />
+              <div>
+                <p className="text-xs text-muted-foreground">Owned by</p>
+                <Link
+                  href={`/profile/${nft.owner}`}
+                  className="text-sm font-medium text-primary hover:underline font-mono"
+                  data-testid="link-owner"
+                >
+                  {shortenAddress(nft.owner)}
+                </Link>
+              </div>
+            </div>
+
+            {/* Wallet status */}
+            <div className="mb-4">
+              <WalletStatus />
+            </div>
+
+            {/* Price + Buy */}
+            <div className="rounded-xl border border-border/60 bg-card p-5 mb-4">
+              {isAuction ? (
+                <>
+                  <div className="flex items-center gap-2 text-amber-400 text-sm font-medium mb-3">
+                    <Clock className="w-4 h-4 animate-pulse" /> Live Auction
+                  </div>
+                  <div className="flex gap-6 mb-4">
+                    <div>
+                      <p className="text-xs text-muted-foreground">Highest bid</p>
+                      <p className="text-2xl font-serif font-bold" data-testid="text-highest-bid">
+                        {nft.highestBid} <span className="text-sm font-normal text-muted-foreground">USDC</span>
+                      </p>
+                    </div>
+                    <div>
+                      <p className="text-xs text-muted-foreground">Ends</p>
+                      <p className="text-sm font-medium">{new Date(nft.auctionEnd!).toLocaleDateString()}</p>
+                    </div>
+                  </div>
+                  <Button className="w-full gap-2 font-semibold arc-glow" disabled={!isConnected} data-testid="button-place-bid">
+                    <Zap className="w-4 h-4" /> Place Bid
+                  </Button>
+                </>
+              ) : (
+                <>
+                  <p className="text-xs text-muted-foreground mb-1">Current price</p>
+                  <p className="text-3xl font-serif font-bold mb-4" data-testid="text-nft-price">
+                    {nft.price} <span className="text-lg font-normal text-muted-foreground">USDC</span>
+                  </p>
+                  {nft.listed ? (
+                    <Button
+                      className="w-full gap-2 font-semibold arc-glow mb-3"
+                      onClick={handleBuy}
+                      disabled={!isConnected || buyLoading}
+                      data-testid="button-buy-now"
+                    >
+                      {buyLoading ? (
+                        <><RefreshCw className="w-4 h-4 animate-spin" /> Processing...</>
+                      ) : (
+                        <><ShoppingCart className="w-4 h-4" /> Buy Now</>
+                      )}
+                    </Button>
+                  ) : (
+                    <Button variant="outline" className="w-full mb-3" disabled data-testid="button-not-listed">
+                      Not Listed
+                    </Button>
+                  )}
+                </>
+              )}
+
+              {/* Make Offer */}
+              <Dialog>
+                <DialogTrigger asChild>
+                  <Button variant="outline" className="w-full gap-2" disabled={!isConnected} data-testid="button-make-offer">
+                    <Tag className="w-4 h-4" /> Make Offer
+                  </Button>
+                </DialogTrigger>
+                <DialogContent>
+                  <DialogHeader>
+                    <DialogTitle>Make an Offer</DialogTitle>
+                  </DialogHeader>
+                  <div className="space-y-4 mt-2">
+                    <div>
+                      <p className="text-sm text-muted-foreground mb-1">Offer price (USDC)</p>
+                      <Input
+                        type="number"
+                        placeholder="Enter amount in USDC"
+                        value={offerAmount}
+                        onChange={(e) => setOfferAmount(e.target.value)}
+                        data-testid="input-offer-amount"
+                      />
+                    </div>
+                    <p className="text-xs text-muted-foreground">
+                      Floor price: {collection.floorPrice} USDC · Last sale: {nft.lastSale} USDC
+                    </p>
+                    <Button className="w-full arc-glow" onClick={handleOffer} data-testid="button-submit-offer">
+                      Submit Offer
+                    </Button>
+                  </div>
+                </DialogContent>
+              </Dialog>
+            </div>
+
+            {/* Details */}
+            <div className="rounded-xl border border-border/60 bg-card overflow-hidden">
+              <button
+                onClick={() => setShowDetails(!showDetails)}
+                className="w-full flex items-center justify-between px-4 py-3 text-sm font-semibold hover:bg-muted/30 transition-colors"
+                data-testid="button-toggle-details"
+              >
+                <span>Details</span>
+                {showDetails ? <ChevronUp className="w-4 h-4" /> : <ChevronDown className="w-4 h-4" />}
+              </button>
+              {showDetails && (
+                <div className="px-4 pb-4 space-y-3 text-sm">
+                  {[
+                    { label: "Contract", value: shortenAddress(nft.contractAddress), mono: true },
+                    { label: "Token ID", value: nft.tokenId.toString(), mono: true },
+                    { label: "Token Standard", value: "ERC-721" },
+                    { label: "Chain", value: "Arc Testnet" },
+                    { label: "Chain ID", value: nft.chainId.toString(), mono: true },
+                    { label: "Creator Fees", value: "2.5%" },
+                  ].map((d) => (
+                    <div key={d.label} className="flex justify-between items-center">
+                      <span className="text-muted-foreground">{d.label}</span>
+                      <span className={d.mono ? "font-mono text-xs" : "font-medium"}>{d.value}</span>
+                    </div>
+                  ))}
+                  <a
+                    href={`https://testnet.arcscan.app/token/${nft.contractAddress}?a=${nft.tokenId}`}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className="flex items-center gap-1.5 text-primary hover:underline text-xs"
+                    data-testid="link-view-on-explorer"
+                  >
+                    View on Arc Explorer <ExternalLink className="w-3 h-3" />
+                  </a>
+                </div>
+              )}
+            </div>
+          </motion.div>
+        </div>
+      </div>
+
+      {/* More from collection */}
+      {otherNFTs.length > 0 && (
+        <section className="mt-14">
+          <h2 className="text-xl font-serif font-bold mb-6">More from {collection.name}</h2>
+          <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-4">
+            {otherNFTs.map((item) => (
+              <NFTCard key={item.id} nft={item} />
+            ))}
+          </div>
+        </section>
+      )}
+    </div>
+  );
+}
