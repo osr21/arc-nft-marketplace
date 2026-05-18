@@ -205,7 +205,7 @@ export default function ProfilePage() {
                       animate={{ opacity: 1, y: 0 }}
                       transition={{ delay: i * 0.04 }}
                     >
-                      <OnChainNFTCard nft={nft} />
+                      <OnChainNFTCard nft={nft} showListButton={isOwn} />
                     </motion.div>
                   ))}
                 </div>
