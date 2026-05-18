@@ -154,6 +154,24 @@ export const MARKETPLACE_ABI = [
     stateMutability: "nonpayable",
     type: "function",
   },
+  {
+    inputs: [{ internalType: "uint256", name: "newFeePercent", type: "uint256" }],
+    name: "setFeePercent",
+    outputs: [],
+    stateMutability: "nonpayable",
+    type: "function",
+  },
+  {
+    inputs: [
+      { internalType: "address", name: "nftContract", type: "address" },
+      { internalType: "uint256", name: "tokenId", type: "uint256" },
+      { internalType: "uint256", name: "offerIndex", type: "uint256" },
+    ],
+    name: "cancelOffer",
+    outputs: [],
+    stateMutability: "nonpayable",
+    type: "function",
+  },
 ] as const;
 
 /**
@@ -176,41 +194,128 @@ export const MARKETPLACE_ABI = [
 export const SOLIDITY_SOURCE = `// SPDX-License-Identifier: MIT
 pragma solidity ^0.8.20;
 
-import "@openzeppelin/contracts/token/ERC721/ERC721.sol";
-import "@openzeppelin/contracts/token/ERC721/extensions/ERC721URIStorage.sol";
-import "@openzeppelin/contracts/access/Ownable.sol";
-import "@openzeppelin/contracts/interfaces/IERC721.sol";
+// ── Minimal reentrancy guard (no OpenZeppelin import needed) ─────────────────
+abstract contract ReentrancyGuard {
+    uint256 private _status = 1;
+    modifier nonReentrant() {
+        require(_status == 1, "ReentrancyGuard: reentrant call");
+        _status = 2;
+        _;
+        _status = 1;
+    }
+}
+
+// ── Minimal IERC721 interface ─────────────────────────────────────────────────
+interface IERC721 {
+    function transferFrom(address from, address to, uint256 tokenId) external;
+    function balanceOf(address owner) external view returns (uint256);
+    function ownerOf(uint256 tokenId) external view returns (address);
+    function approve(address to, uint256 tokenId) external;
+    function setApprovalForAll(address operator, bool approved) external;
+}
 
 /**
  * @title ArcNFT
- * @notice ERC-721 NFT contract — Arc Testnet (Chain ID: 5042002)
- * @dev Permissionless mint so any user can create NFTs directly.
+ * @notice Permissionless ERC-721 — Arc Testnet (Chain ID 5042002)
+ * @dev Anyone can mint; no allowlist needed for open testnet marketplace.
+ *      To deploy: use ArcContracts.sol in Remix with plain solc 0.8.20.
  */
-contract ArcNFT is ERC721URIStorage, Ownable {
+contract ArcNFT {
+    // ERC-721 state
+    string public name = "ArcNFT";
+    string public symbol = "ARCNFT";
+
     uint256 private _tokenIds;
+    mapping(uint256 => address) private _owners;
+    mapping(address => uint256) private _balances;
+    mapping(uint256 => address) private _approvals;
+    mapping(address => mapping(address => bool)) private _operatorApprovals;
+    mapping(uint256 => string) private _tokenURIs;
 
-    constructor() ERC721("ArcNFT", "ARCNFT") Ownable(msg.sender) {}
+    event Transfer(address indexed from, address indexed to, uint256 indexed tokenId);
+    event Approval(address indexed owner, address indexed approved, uint256 indexed tokenId);
+    event ApprovalForAll(address indexed owner, address indexed operator, bool approved);
+    event Minted(address indexed to, uint256 indexed tokenId);
 
-    /// @notice Mint a new NFT to \`to\` with metadata URI \`tokenURI\`
-    function mint(address to, string memory tokenURI_) public returns (uint256) {
-        _tokenIds++;
-        uint256 newId = _tokenIds;
-        _mint(to, newId);
-        _setTokenURI(newId, tokenURI_);
-        return newId;
+    function ownerOf(uint256 tokenId) public view returns (address) {
+        address owner = _owners[tokenId];
+        require(owner != address(0), "ERC721: nonexistent token");
+        return owner;
     }
 
-    function totalSupply() public view returns (uint256) {
-        return _tokenIds;
+    function balanceOf(address owner) public view returns (uint256) {
+        require(owner != address(0), "ERC721: zero address");
+        return _balances[owner];
+    }
+
+    function tokenURI(uint256 tokenId) public view returns (string memory) {
+        require(tokenId > 0 && tokenId <= _tokenIds, "ERC721: nonexistent token");
+        return _tokenURIs[tokenId];
+    }
+
+    function totalSupply() external view returns (uint256) { return _tokenIds; }
+
+    function approve(address to, uint256 tokenId) external {
+        address owner = ownerOf(tokenId);
+        require(msg.sender == owner || _operatorApprovals[owner][msg.sender], "ERC721: not owner");
+        _approvals[tokenId] = to;
+        emit Approval(owner, to, tokenId);
+    }
+
+    function setApprovalForAll(address operator, bool approved) external {
+        _operatorApprovals[msg.sender][operator] = approved;
+        emit ApprovalForAll(msg.sender, operator, approved);
+    }
+
+    function getApproved(uint256 tokenId) public view returns (address) { return _approvals[tokenId]; }
+    function isApprovedForAll(address owner, address operator) public view returns (bool) {
+        return _operatorApprovals[owner][operator];
+    }
+
+    function transferFrom(address from, address to, uint256 tokenId) public {
+        address owner = ownerOf(tokenId);
+        require(
+            msg.sender == owner || getApproved(tokenId) == msg.sender || isApprovedForAll(owner, msg.sender),
+            "ERC721: not approved"
+        );
+        require(owner == from, "ERC721: wrong owner");
+        require(to != address(0), "ERC721: zero address");
+        delete _approvals[tokenId];
+        _balances[from]--;
+        _balances[to]++;
+        _owners[tokenId] = to;
+        emit Transfer(from, to, tokenId);
+    }
+
+    /// @notice Mint a new NFT. Permissionless — any caller can mint to any address.
+    function mint(address to, string calldata tokenURI_) external returns (uint256) {
+        require(to != address(0), "ArcNFT: mint to zero address");
+        _tokenIds++;
+        uint256 newId = _tokenIds;
+        _balances[to]++;
+        _owners[newId] = to;
+        _tokenURIs[newId] = tokenURI_;
+        emit Transfer(address(0), to, newId);
+        emit Minted(to, newId);
+        return newId;
     }
 }
 
 /**
- * @title ArcMarketplace
- * @notice NFT marketplace — list, buy, make offers, cancel.
- * @dev Arc Network uses USDC as the native gas/value token (6 decimals).
+ * @title ArcMarketplace (v2 — hardened)
+ * @notice NFT marketplace for Arc Testnet. 2.5% fee on sales.
+ *
+ * Changes vs v1:
+ *  - ReentrancyGuard on all payable state-changing functions
+ *  - call{value:...} replaces deprecated transfer() — works with smart contract wallets
+ *  - CEI pattern: state updated first, then NFT transferred, then ETH sent
+ *  - cancelOffer: offer makers can reclaim locked funds (critical — v1 locked funds forever)
+ *  - setFeePercent with 10% hard cap (MAX_FEE constant)
+ *  - Zero-address guard on setFeeRecipient
+ *  - Duplicate-listing guard in listItem
+ *  - Overpayment refund in makeOffer
  */
-contract ArcMarketplace {
+contract ArcMarketplace is ReentrancyGuard {
     struct Listing {
         address seller;
         address nftContract;
@@ -228,36 +333,45 @@ contract ArcMarketplace {
     mapping(address => mapping(uint256 => Listing)) public listings;
     mapping(address => mapping(uint256 => Offer[])) public offers;
 
-    uint256 public feePercent = 250; // 2.5% in basis points
+    uint256 public feePercent = 250;
+    uint256 public constant MAX_FEE = 1000; // 10% hard cap
     address public feeRecipient;
 
-    event ItemListed(address indexed seller, address indexed nftContract, uint256 tokenId, uint256 price);
-    event ItemSold(address indexed buyer, address indexed nftContract, uint256 tokenId, uint256 price);
-    event ListingCancelled(address indexed seller, address indexed nftContract, uint256 tokenId);
-    event OfferMade(address indexed buyer, address indexed nftContract, uint256 tokenId, uint256 offerPrice);
+    event ItemListed(address indexed seller, address indexed nftContract, uint256 indexed tokenId, uint256 price);
+    event ItemSold(address indexed buyer, address indexed nftContract, uint256 indexed tokenId, uint256 price);
+    event ListingCancelled(address indexed seller, address indexed nftContract, uint256 indexed tokenId);
+    event OfferMade(address indexed buyer, address indexed nftContract, uint256 indexed tokenId, uint256 offerPrice);
+    event OfferCancelled(address indexed buyer, address indexed nftContract, uint256 indexed tokenId, uint256 offerIndex);
 
     constructor() { feeRecipient = msg.sender; }
 
-    function listItem(address nftContract, uint256 tokenId, uint256 price) external {
+    function listItem(address nftContract, uint256 tokenId, uint256 price) external nonReentrant {
         require(price > 0, "Price must be > 0");
+        require(!listings[nftContract][tokenId].active, "Already listed");
         IERC721(nftContract).transferFrom(msg.sender, address(this), tokenId);
         listings[nftContract][tokenId] = Listing(msg.sender, nftContract, tokenId, price, true);
         emit ItemListed(msg.sender, nftContract, tokenId, price);
     }
 
-    function buyItem(address nftContract, uint256 tokenId) external payable {
+    function buyItem(address nftContract, uint256 tokenId) external payable nonReentrant {
         Listing storage listing = listings[nftContract][tokenId];
         require(listing.active, "Not listed");
         require(msg.value >= listing.price, "Insufficient payment");
-        listing.active = false;
-        uint256 fee = (listing.price * feePercent) / 10000;
-        payable(feeRecipient).transfer(fee);
-        payable(listing.seller).transfer(listing.price - fee);
-        IERC721(nftContract).transferFrom(address(this), msg.sender, tokenId);
-        emit ItemSold(msg.sender, nftContract, tokenId, listing.price);
+
+        address seller = listing.seller;
+        uint256 price  = listing.price;
+        listing.active = false;                          // effects first
+
+        uint256 fee = (price * feePercent) / 10_000;
+        IERC721(nftContract).transferFrom(address(this), msg.sender, tokenId); // interaction 1: NFT
+        _sendValue(payable(feeRecipient), fee);                                 // interaction 2: fee
+        _sendValue(payable(seller), price - fee);                               // interaction 3: seller
+        if (msg.value > price) _sendValue(payable(msg.sender), msg.value - price); // refund overpay
+
+        emit ItemSold(msg.sender, nftContract, tokenId, price);
     }
 
-    function cancelListing(address nftContract, uint256 tokenId) external {
+    function cancelListing(address nftContract, uint256 tokenId) external nonReentrant {
         Listing storage listing = listings[nftContract][tokenId];
         require(listing.seller == msg.sender, "Not seller");
         require(listing.active, "Not listed");
@@ -266,14 +380,52 @@ contract ArcMarketplace {
         emit ListingCancelled(msg.sender, nftContract, tokenId);
     }
 
-    function makeOffer(address nftContract, uint256 tokenId, uint256 offerPrice) external payable {
-        require(msg.value >= offerPrice, "Insufficient offer");
+    function makeOffer(address nftContract, uint256 tokenId, uint256 offerPrice) external payable nonReentrant {
+        require(offerPrice > 0, "Offer must be > 0");
+        require(msg.value >= offerPrice, "Insufficient value");
         offers[nftContract][tokenId].push(Offer(msg.sender, offerPrice, true));
+        uint256 overpay = msg.value - offerPrice;
+        if (overpay > 0) _sendValue(payable(msg.sender), overpay);
         emit OfferMade(msg.sender, nftContract, tokenId, offerPrice);
+    }
+
+    function cancelOffer(address nftContract, uint256 tokenId, uint256 offerIndex) external nonReentrant {
+        Offer[] storage offerList = offers[nftContract][tokenId];
+        require(offerIndex < offerList.length, "Invalid index");
+        Offer storage offer = offerList[offerIndex];
+        require(offer.buyer == msg.sender, "Not offer maker");
+        require(offer.active, "Already cancelled");
+        uint256 refund = offer.offerPrice;
+        offer.active     = false;
+        offer.offerPrice = 0;
+        _sendValue(payable(msg.sender), refund);
+        emit OfferCancelled(msg.sender, nftContract, tokenId, offerIndex);
     }
 
     function getListing(address nftContract, uint256 tokenId) external view returns (Listing memory) {
         return listings[nftContract][tokenId];
+    }
+
+    function getOffers(address nftContract, uint256 tokenId) external view returns (Offer[] memory) {
+        return offers[nftContract][tokenId];
+    }
+
+    function setFeePercent(uint256 newFee) external {
+        require(msg.sender == feeRecipient, "Not fee recipient");
+        require(newFee <= MAX_FEE, "Exceeds 10% cap");
+        feePercent = newFee;
+    }
+
+    function setFeeRecipient(address newRecipient) external {
+        require(msg.sender == feeRecipient, "Not fee recipient");
+        require(newRecipient != address(0), "Zero address");
+        feeRecipient = newRecipient;
+    }
+
+    function _sendValue(address payable recipient, uint256 amount) internal {
+        if (amount == 0) return;
+        (bool ok, ) = recipient.call{value: amount}("");
+        require(ok, "ETH transfer failed");
     }
 }
 `;

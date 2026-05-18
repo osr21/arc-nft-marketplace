@@ -16,7 +16,7 @@ import {
   DialogTitle,
   DialogTrigger,
 } from "@/components/ui/dialog";
-import { useAccount, useWriteContract, useWaitForTransactionReceipt, useReadContract } from "wagmi";
+import { useAccount, useWriteContract, useWaitForTransactionReceipt, useReadContract, useChainId } from "wagmi";
 import { parseUnits } from "viem";
 import WalletStatus from "@/components/WalletStatus";
 import NFTCard from "@/components/NFTCard";
@@ -27,6 +27,7 @@ import { arcTestnet } from "@/lib/wagmi";
 import {
   MARKETPLACE_ABI,
   MARKETPLACE_ADDRESS,
+  ARC_NFT_ADDRESS,
   CONTRACTS_DEPLOYED,
 } from "@/lib/contracts";
 
@@ -51,6 +52,7 @@ const rarityColors: Record<string, string> = {
 export default function NFTDetailPage() {
   const { collectionId, tokenId } = useParams<{ collectionId: string; tokenId: string }>();
   const { isConnected } = useAccount();
+  const chainId = useChainId();
   const { toast } = useToast();
   const [liked, setLiked] = useState(false);
   const [offerAmount, setOfferAmount] = useState("");
@@ -151,33 +153,56 @@ export default function NFTDetailPage() {
 
   const handleBuy = () => {
     if (!isConnected || !CONTRACTS_DEPLOYED) return;
+    if (chainId !== arcTestnet.id) {
+      toast({ title: "Wrong network", description: "Switch to Arc Testnet before buying", variant: "destructive" });
+      return;
+    }
+    // Validate price is a clean number before passing to parseUnits
+    const priceNum = parseFloat(nft.price);
+    if (!nft.price || isNaN(priceNum) || priceNum <= 0) {
+      toast({ title: "Invalid price", description: "This NFT has no valid list price", variant: "destructive" });
+      return;
+    }
+    // Use the deployed ArcNFT contract address — mock data contractAddresses are placeholders
+    const nftContract = CONTRACTS_DEPLOYED ? ARC_NFT_ADDRESS : (nft.contractAddress as `0x${string}`);
     writeBuy({
       address: MARKETPLACE_ADDRESS,
       abi: MARKETPLACE_ABI,
       functionName: "buyItem",
-      args: [nft.contractAddress as `0x${string}`, BigInt(nft.tokenId)],
+      args: [nftContract, BigInt(nft.tokenId)],
       value: parseUnits(nft.price, 6),
       chainId: arcTestnet.id,
+      gas: 500_000n,
     });
   };
 
   const handleOffer = () => {
-    if (!offerAmount || parseFloat(offerAmount) <= 0 || !isConnected) return;
+    if (!isConnected) return;
     if (!CONTRACTS_DEPLOYED) {
-      toast({
-        title: "Contracts not deployed",
-        description: "Set VITE_MARKETPLACE_ADDRESS env var to enable offers",
-        variant: "destructive",
-      });
+      toast({ title: "Contracts not deployed", description: "Set VITE_MARKETPLACE_ADDRESS env var to enable offers", variant: "destructive" });
       return;
     }
+    if (chainId !== arcTestnet.id) {
+      toast({ title: "Wrong network", description: "Switch to Arc Testnet before making an offer", variant: "destructive" });
+      return;
+    }
+    const offerNum = parseFloat(offerAmount);
+    if (!offerAmount || isNaN(offerNum) || offerNum <= 0) return;
+    // Minimum 0.000001 USDC = 1 micro-USDC — prevent dust / zero-value offers
+    const offerMicro = parseUnits(offerAmount, 6);
+    if (offerMicro === 0n) {
+      toast({ title: "Offer too small", description: "Minimum offer is 0.000001 USDC", variant: "destructive" });
+      return;
+    }
+    const nftContract = CONTRACTS_DEPLOYED ? ARC_NFT_ADDRESS : (nft.contractAddress as `0x${string}`);
     writeOffer({
       address: MARKETPLACE_ADDRESS,
       abi: MARKETPLACE_ABI,
       functionName: "makeOffer",
-      args: [nft.contractAddress as `0x${string}`, BigInt(nft.tokenId), parseUnits(offerAmount, 6)],
-      value: parseUnits(offerAmount, 6),
+      args: [nftContract, BigInt(nft.tokenId), offerMicro],
+      value: offerMicro,
       chainId: arcTestnet.id,
+      gas: 300_000n,
     });
   };
 

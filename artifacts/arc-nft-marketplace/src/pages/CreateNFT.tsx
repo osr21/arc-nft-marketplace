@@ -58,7 +58,8 @@ export default function CreateNFT() {
   const isMinting = isSubmitting || isConfirming;
 
   const form = useForm<CreateForm>({
-    resolver: zodResolver(createSchema),
+    // eslint-disable-next-line @typescript-eslint/no-explicit-any
+    resolver: zodResolver(createSchema as any),
     defaultValues: {
       name: "",
       description: "",
@@ -135,9 +136,15 @@ export default function CreateNFT() {
       ...(data.externalLink ? { external_url: data.externalLink } : {}),
     };
 
-    const tokenURI = `data:application/json;base64,${btoa(
-      unescape(encodeURIComponent(JSON.stringify(metadata)))
-    )}`;
+    // Safe UTF-8 → base64 without deprecated unescape() or stack-blowing spread
+    const metaJson = JSON.stringify(metadata);
+    const metaBytes = new TextEncoder().encode(metaJson);
+    const metaBase64 = btoa(
+      Array.from(metaBytes)
+        .map((b) => String.fromCharCode(b))
+        .join("")
+    );
+    const tokenURI = `data:application/json;base64,${metaBase64}`;
 
     writeContract({
       address: ARC_NFT_ADDRESS,

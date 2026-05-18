@@ -27,7 +27,11 @@ export default function ProfilePage() {
   const { toast } = useToast();
 
   const address = paramAddress || connectedAddress;
-  const isOwn = !paramAddress && isConnected;
+  // isOwn: viewing own profile (no param) OR param matches connected wallet
+  const isOwn =
+    isConnected &&
+    (!paramAddress ||
+      paramAddress.toLowerCase() === connectedAddress?.toLowerCase());
 
   const ownedNFTs = useMemo(() => nftItems.slice(0, 12), []);
   const listedNFTs = useMemo(() => nftItems.filter((n) => n.listed).slice(0, 8), []);
