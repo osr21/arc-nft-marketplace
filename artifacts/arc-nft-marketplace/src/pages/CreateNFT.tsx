@@ -27,6 +27,7 @@ const createSchema = z.object({
   collection: z.string().min(1, "Collection is required"),
   price: z.string().min(1, "Price is required"),
   royalty: z.string().default("2.5"),
+  imageUrl: z.string().url("Must be a valid URL").optional().or(z.literal("")),
   externalLink: z.string().url("Invalid URL").optional().or(z.literal("")),
 });
 
@@ -66,6 +67,7 @@ export default function CreateNFT() {
       collection: "",
       price: "",
       royalty: "2.5",
+      imageUrl: "",
       externalLink: "",
     },
   });
@@ -90,42 +92,15 @@ export default function CreateNFT() {
     }
   }, [writeError]);
 
+  // File upload is for local preview only — the image field in the on-chain
+  // tokenURI is always a URL (see imageUrl form field). Storing raw base64 image
+  // bytes on-chain costs millions of gas in EVM storage slots (20k gas per 32 bytes).
   const handleImageChange = (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
     if (!file) return;
-
-    // Non-image files (video/audio) — just store as preview, can't compress
-    if (!file.type.startsWith("image/")) {
-      const reader = new FileReader();
-      reader.onloadend = () => setImagePreview(reader.result as string);
-      reader.readAsDataURL(file);
-      return;
-    }
-
-    // Compress image to max 400×400 JPEG @ 75% quality before storing on-chain.
-    // A raw photo as base64 is typically 500 KB+ and would make the mint tx fail.
-    // At 400×400/0.75 it's ~15–30 KB, which fits comfortably in Arc Testnet calldata.
-    const img = new Image();
-    const objectUrl = URL.createObjectURL(file);
-    img.onload = () => {
-      // Mint calldata gas = ~16 gas per non-zero byte.
-      // A 200×200 JPEG @0.65 ≈ 5–10 KB → ~80K–160K gas for calldata alone,
-      // well within the 3M gas ceiling set on the writeContract call below.
-      const MAX = 200;
-      const scale = Math.min(1, MAX / Math.max(img.width, img.height));
-      const w = Math.round(img.width * scale);
-      const h = Math.round(img.height * scale);
-      const canvas = document.createElement("canvas");
-      canvas.width = w;
-      canvas.height = h;
-      const ctx = canvas.getContext("2d");
-      if (!ctx) return;
-      ctx.drawImage(img, 0, 0, w, h);
-      const compressed = canvas.toDataURL("image/jpeg", 0.65);
-      setImagePreview(compressed);
-      URL.revokeObjectURL(objectUrl);
-    };
-    img.src = objectUrl;
+    const reader = new FileReader();
+    reader.onloadend = () => setImagePreview(reader.result as string);
+    reader.readAsDataURL(file);
   };
 
   const addTrait = () => setTraits([...traits, { type: "", value: "" }]);
@@ -148,24 +123,24 @@ export default function CreateNFT() {
       return;
     }
 
-    // imagePreview is always a compressed data URI (max 400×400, ~15–30 KB) after
-    // the handleImageChange compression step — safe to store on-chain.
-    // Fall back to a placeholder only when no image was uploaded at all.
-    const imageUrl = imagePreview
-      ? imagePreview
-      : `https://picsum.photos/seed/${encodeURIComponent(data.name)}/400/400`;
+    // The image field in on-chain metadata must be a URL, not raw bytes.
+    // Storing base64 image data costs ~20k gas per 32-byte EVM storage slot —
+    // a typical photo would require millions of gas and cause the tx to fail.
+    const onChainImageUrl =
+      data.imageUrl?.trim() ||
+      `https://picsum.photos/seed/${encodeURIComponent(data.name)}/400/400`;
 
     const metadata = {
       name: data.name,
       description: data.description,
-      image: imageUrl,
+      image: onChainImageUrl,
       attributes: traits
         .filter((t) => t.type.trim() && t.value.trim())
         .map((t) => ({ trait_type: t.type, value: t.value })),
       ...(data.externalLink ? { external_url: data.externalLink } : {}),
     };
 
-    // Safe UTF-8 → base64 without deprecated unescape() or stack-blowing spread
+    // Safe UTF-8 → base64 — produces a compact on-chain JSON data URI (~200–400 bytes)
     const metaJson = JSON.stringify(metadata);
     const metaBytes = new TextEncoder().encode(metaJson);
     const metaBase64 = btoa(
@@ -181,9 +156,8 @@ export default function CreateNFT() {
       functionName: "mint",
       args: [address, tokenURI],
       chainId: arcTestnet.id,
-      // Explicit gas ceiling: 16 gas/byte × ~10 KB tokenURI ≈ 160K for calldata,
-      // plus ~100K execution = ~260K typical. 3M gives comfortable headroom.
-      gas: 3_000_000n,
+      // tokenURI is now URL-based (~200–400 bytes) — 500k gas is ample.
+      gas: 500_000n,
     });
   };
 
@@ -269,49 +243,53 @@ export default function CreateNFT() {
         )}
 
         <div className="grid lg:grid-cols-5 gap-8">
-          {/* Image upload */}
-          <div className="lg:col-span-2">
-            <label className="text-sm font-semibold mb-2 block">NFT Media</label>
-            <label
-              htmlFor="nft-image"
-              className="block cursor-pointer aspect-square rounded-2xl border-2 border-dashed border-border hover:border-primary/50 bg-card overflow-hidden transition-colors"
-              data-testid="input-nft-image"
-            >
-              <input
-                id="nft-image"
-                type="file"
-                accept="image/*,video/*,audio/*"
-                className="hidden"
-                onChange={handleImageChange}
-              />
-              {imagePreview ? (
-                <img src={imagePreview} alt="Preview" className="w-full h-full object-cover" />
-              ) : (
-                <div className="w-full h-full flex flex-col items-center justify-center gap-3 text-muted-foreground p-6 text-center">
-                  <div className="w-12 h-12 rounded-2xl bg-primary/10 flex items-center justify-center">
-                    <ImagePlus className="w-6 h-6 text-primary" />
+          {/* Image section */}
+          <div className="lg:col-span-2 space-y-3">
+            {/* Preview area — local only */}
+            <div>
+              <label className="text-sm font-semibold mb-2 block">Preview</label>
+              <label
+                htmlFor="nft-image"
+                className="block cursor-pointer aspect-square rounded-2xl border-2 border-dashed border-border hover:border-primary/50 bg-card overflow-hidden transition-colors"
+                data-testid="input-nft-image"
+              >
+                <input
+                  id="nft-image"
+                  type="file"
+                  accept="image/*"
+                  className="hidden"
+                  onChange={handleImageChange}
+                />
+                {/* Show URL preview if typed, else show uploaded file preview, else placeholder */}
+                {form.watch("imageUrl")?.trim() ? (
+                  <img
+                    src={form.watch("imageUrl")}
+                    alt="Preview"
+                    className="w-full h-full object-cover"
+                    onError={(e) => (e.currentTarget.style.display = "none")}
+                  />
+                ) : imagePreview ? (
+                  <img src={imagePreview} alt="Preview" className="w-full h-full object-cover" />
+                ) : (
+                  <div className="w-full h-full flex flex-col items-center justify-center gap-3 text-muted-foreground p-6 text-center">
+                    <div className="w-12 h-12 rounded-2xl bg-primary/10 flex items-center justify-center">
+                      <ImagePlus className="w-6 h-6 text-primary" />
+                    </div>
+                    <div>
+                      <p className="font-medium text-sm">Local preview</p>
+                      <p className="text-xs mt-1">Click to load a local preview</p>
+                    </div>
                   </div>
-                  <div>
-                    <p className="font-medium text-sm">Upload media</p>
-                    <p className="text-xs mt-1">PNG, JPG, GIF, SVG, MP4, WEBM, MP3, WAV</p>
-                    <p className="text-xs">Max 100 MB</p>
-                  </div>
-                </div>
-              )}
-            </label>
+                )}
+              </label>
+            </div>
 
             {/* Contract info */}
-            <div className="mt-4 p-3 rounded-xl bg-muted/40 space-y-2 text-xs text-muted-foreground">
+            <div className="p-3 rounded-xl bg-muted/40 space-y-2 text-xs text-muted-foreground">
               <div className="flex items-start gap-1.5">
                 <Info className="w-3.5 h-3.5 shrink-0 mt-0.5 text-primary" />
                 <p>
                   Minting on <span className="text-primary font-medium">Arc Testnet</span>. Gas fees are paid in USDC.
-                </p>
-              </div>
-              <div className="flex items-start gap-1.5">
-                <Info className="w-3.5 h-3.5 shrink-0 mt-0.5 text-amber-400" />
-                <p>
-                  Uploaded images are used as a <span className="text-foreground font-medium">visual preview</span> only — the on-chain token stores a URL reference, not raw image bytes, to keep gas costs low.
                 </p>
               </div>
               <div className="flex justify-between">
@@ -432,6 +410,34 @@ export default function CreateNFT() {
                     )}
                   />
                 </div>
+
+                <FormField
+                  control={form.control}
+                  name="imageUrl"
+                  render={({ field }) => (
+                    <FormItem>
+                      <FormLabel className="flex items-center gap-1.5">
+                        Image URL
+                        <span className="text-xs font-normal text-primary bg-primary/10 px-1.5 py-0.5 rounded">stored on-chain</span>
+                      </FormLabel>
+                      <FormControl>
+                        <Input
+                          placeholder="https://i.imgur.com/... or any public image URL"
+                          {...field}
+                          data-testid="input-nft-image-url"
+                        />
+                      </FormControl>
+                      <p className="text-xs text-muted-foreground mt-1">
+                        Paste a publicly accessible image URL. NFT images must be hosted externally — raw file uploads can't be stored on-chain due to gas costs.
+                        Free options: <a href="https://imgbb.com" target="_blank" rel="noopener noreferrer" className="text-primary underline">imgbb.com</a>,{" "}
+                        <a href="https://postimages.org" target="_blank" rel="noopener noreferrer" className="text-primary underline">postimages.org</a>,{" "}
+                        <a href="https://imgur.com" target="_blank" rel="noopener noreferrer" className="text-primary underline">imgur.com</a>.
+                        Leave blank to use a generated placeholder.
+                      </p>
+                      <FormMessage />
+                    </FormItem>
+                  )}
+                />
 
                 <FormField
                   control={form.control}
