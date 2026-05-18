@@ -30,3 +30,9 @@ externalPort = 8081
 [[ports]]
 localPort = 22131
 externalPort = 80
+
+[userenv]
+
+[userenv.shared]
+VITE_NFT_CONTRACT_ADDRESS = "0x6e9ee015911f9c42ac32b61b03b0541ef855f57b"
+VITE_MARKETPLACE_ADDRESS = "0xf219324227fba4d719c85592dfa3095ad2e11c49"
