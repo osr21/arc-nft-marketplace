@@ -117,10 +117,18 @@ export default function CreateNFT() {
       return;
     }
 
+    // Use a URL image reference — never embed raw base64 image bytes on-chain,
+    // as it inflates calldata dramatically and causes "gas limit too low" errors.
+    // For testnet: generate a deterministic picsum URL from the NFT name seed.
+    const imageUrl =
+      imagePreview && !imagePreview.startsWith("data:")
+        ? imagePreview // already a URL — use as-is
+        : `https://picsum.photos/seed/${encodeURIComponent(data.name)}/500/500`;
+
     const metadata = {
       name: data.name,
       description: data.description,
-      image: imagePreview || `https://picsum.photos/seed/${Date.now()}/500/500`,
+      image: imageUrl,
       attributes: traits
         .filter((t) => t.type.trim() && t.value.trim())
         .map((t) => ({ trait_type: t.type, value: t.value })),
@@ -137,6 +145,9 @@ export default function CreateNFT() {
       functionName: "mint",
       args: [address, tokenURI],
       chainId: arcTestnet.id,
+      // Explicit gas limit — auto-estimation fails when tokenURI is large.
+      // 500_000 gas covers a typical mint with metadata; Arc Testnet is generous.
+      gas: 500_000n,
     });
   };
 
@@ -259,6 +270,12 @@ export default function CreateNFT() {
                 <Info className="w-3.5 h-3.5 shrink-0 mt-0.5 text-primary" />
                 <p>
                   Minting on <span className="text-primary font-medium">Arc Testnet</span>. Gas fees are paid in USDC.
+                </p>
+              </div>
+              <div className="flex items-start gap-1.5">
+                <Info className="w-3.5 h-3.5 shrink-0 mt-0.5 text-amber-400" />
+                <p>
+                  Uploaded images are used as a <span className="text-foreground font-medium">visual preview</span> only — the on-chain token stores a URL reference, not raw image bytes, to keep gas costs low.
                 </p>
               </div>
               <div className="flex justify-between">
