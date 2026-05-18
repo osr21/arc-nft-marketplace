@@ -1,13 +1,14 @@
 import { useState } from "react";
 import { Link, useLocation } from "wouter";
 import { ConnectButton } from "@rainbow-me/rainbowkit";
-import { Search, Menu, X, Sun, Moon, Zap, Plus } from "lucide-react";
+import { Search, Menu, X, Sun, Moon, Zap, Plus, User } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { useTheme } from "@/components/ThemeProvider";
+import { useAccount } from "wagmi";
 import { cn } from "@/lib/utils";
 
-const navLinks = [
+const baseNavLinks = [
   { href: "/explore", label: "Explore" },
   { href: "/activity", label: "Activity" },
 ];
@@ -17,6 +18,11 @@ export default function Navbar() {
   const [mobileOpen, setMobileOpen] = useState(false);
   const [searchQuery, setSearchQuery] = useState("");
   const { theme, toggleTheme } = useTheme();
+  const { isConnected } = useAccount();
+
+  const navLinks = isConnected
+    ? [...baseNavLinks, { href: "/profile", label: "Profile" }]
+    : baseNavLinks;
 
   return (
     <header className="sticky top-0 z-50 w-full border-b border-border/60 bg-background/80 backdrop-blur-xl">
@@ -55,13 +61,14 @@ export default function Navbar() {
                 key={link.href}
                 href={link.href}
                 className={cn(
-                  "px-3 py-2 rounded-lg text-sm font-medium transition-colors",
+                  "px-3 py-2 rounded-lg text-sm font-medium transition-colors flex items-center gap-1.5",
                   location === link.href
                     ? "bg-primary/10 text-primary"
                     : "text-muted-foreground hover:text-foreground hover:bg-secondary"
                 )}
                 data-testid={`link-nav-${link.label.toLowerCase()}`}
               >
+                {link.label === "Profile" && <User className="w-3.5 h-3.5" />}
                 {link.label}
               </Link>
             ))}
@@ -117,27 +124,27 @@ export default function Navbar() {
               />
             </div>
             {navLinks.map((link) => (
-              <Link key={link.href} href={link.href}>
-                <a
-                  className={cn(
-                    "flex px-3 py-2 rounded-lg text-sm font-medium transition-colors",
-                    location === link.href
-                      ? "bg-primary/10 text-primary"
-                      : "text-muted-foreground hover:text-foreground hover:bg-secondary"
-                  )}
-                  onClick={() => setMobileOpen(false)}
-                >
-                  {link.label}
-                </a>
-              </Link>
-            ))}
-            <Link href="/create">
-              <a
-                className="flex items-center gap-2 px-3 py-2 rounded-lg text-sm font-medium text-muted-foreground hover:text-foreground hover:bg-secondary"
+              <Link
+                key={link.href}
+                href={link.href}
+                className={cn(
+                  "flex items-center gap-2 px-3 py-2 rounded-lg text-sm font-medium transition-colors",
+                  location === link.href
+                    ? "bg-primary/10 text-primary"
+                    : "text-muted-foreground hover:text-foreground hover:bg-secondary"
+                )}
                 onClick={() => setMobileOpen(false)}
               >
-                <Plus className="w-4 h-4" /> Create NFT
-              </a>
+                {link.label === "Profile" && <User className="w-4 h-4" />}
+                {link.label}
+              </Link>
+            ))}
+            <Link
+              href="/create"
+              className="flex items-center gap-2 px-3 py-2 rounded-lg text-sm font-medium text-muted-foreground hover:text-foreground hover:bg-secondary"
+              onClick={() => setMobileOpen(false)}
+            >
+              <Plus className="w-4 h-4" /> Create NFT
             </Link>
           </div>
         )}
