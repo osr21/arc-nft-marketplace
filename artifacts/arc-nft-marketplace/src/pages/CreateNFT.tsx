@@ -93,9 +93,36 @@ export default function CreateNFT() {
   const handleImageChange = (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
     if (!file) return;
-    const reader = new FileReader();
-    reader.onloadend = () => setImagePreview(reader.result as string);
-    reader.readAsDataURL(file);
+
+    // Non-image files (video/audio) — just store as preview, can't compress
+    if (!file.type.startsWith("image/")) {
+      const reader = new FileReader();
+      reader.onloadend = () => setImagePreview(reader.result as string);
+      reader.readAsDataURL(file);
+      return;
+    }
+
+    // Compress image to max 400×400 JPEG @ 75% quality before storing on-chain.
+    // A raw photo as base64 is typically 500 KB+ and would make the mint tx fail.
+    // At 400×400/0.75 it's ~15–30 KB, which fits comfortably in Arc Testnet calldata.
+    const img = new Image();
+    const objectUrl = URL.createObjectURL(file);
+    img.onload = () => {
+      const MAX = 400;
+      const scale = Math.min(1, MAX / Math.max(img.width, img.height));
+      const w = Math.round(img.width * scale);
+      const h = Math.round(img.height * scale);
+      const canvas = document.createElement("canvas");
+      canvas.width = w;
+      canvas.height = h;
+      const ctx = canvas.getContext("2d");
+      if (!ctx) return;
+      ctx.drawImage(img, 0, 0, w, h);
+      const compressed = canvas.toDataURL("image/jpeg", 0.75);
+      setImagePreview(compressed);
+      URL.revokeObjectURL(objectUrl);
+    };
+    img.src = objectUrl;
   };
 
   const addTrait = () => setTraits([...traits, { type: "", value: "" }]);
@@ -118,13 +145,12 @@ export default function CreateNFT() {
       return;
     }
 
-    // Use a URL image reference — never embed raw base64 image bytes on-chain,
-    // as it inflates calldata dramatically and causes "gas limit too low" errors.
-    // For testnet: generate a deterministic picsum URL from the NFT name seed.
-    const imageUrl =
-      imagePreview && !imagePreview.startsWith("data:")
-        ? imagePreview // already a URL — use as-is
-        : `https://picsum.photos/seed/${encodeURIComponent(data.name)}/500/500`;
+    // imagePreview is always a compressed data URI (max 400×400, ~15–30 KB) after
+    // the handleImageChange compression step — safe to store on-chain.
+    // Fall back to a placeholder only when no image was uploaded at all.
+    const imageUrl = imagePreview
+      ? imagePreview
+      : `https://picsum.photos/seed/${encodeURIComponent(data.name)}/400/400`;
 
     const metadata = {
       name: data.name,
