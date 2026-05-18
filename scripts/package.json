@@ -12,6 +12,7 @@
     "@openzeppelin/contracts": "^5.6.1",
     "@types/node": "catalog:",
     "hardhat": "^3.4.5",
-    "tsx": "catalog:"
+    "tsx": "catalog:",
+    "viem": "^2.49.3"
   }
 }

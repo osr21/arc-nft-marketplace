@@ -1,0 +1,20 @@
+require("@nomicfoundation/hardhat-toolbox");
+
+const deployKey = process.env.DEPLOY_PRIVATE_KEY || "0x0000000000000000000000000000000000000000000000000000000000000001";
+
+/** @type import('hardhat/config').HardhatUserConfig */
+module.exports = {
+  solidity: {
+    version: "0.8.20",
+    settings: {
+      optimizer: { enabled: true, runs: 200 },
+    },
+  },
+  networks: {
+    arcTestnet: {
+      url: "https://rpc.testnet.arc.network",
+      chainId: 5042002,
+      accounts: [deployKey],
+    },
+  },
+};
