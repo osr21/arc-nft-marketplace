@@ -4,7 +4,7 @@ import { motion } from "framer-motion";
 import {
   ArrowLeft, Heart, Share2, ExternalLink, BadgeCheck, Zap,
   Clock, ShoppingCart, Tag, ChevronDown, ChevronUp, Eye,
-  Loader2, CheckCircle, AlertCircle,
+  Loader2, CheckCircle, AlertCircle, Percent,
 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
@@ -16,7 +16,7 @@ import {
   DialogTitle,
   DialogTrigger,
 } from "@/components/ui/dialog";
-import { useAccount, useWriteContract, useWaitForTransactionReceipt } from "wagmi";
+import { useAccount, useWriteContract, useWaitForTransactionReceipt, useReadContract } from "wagmi";
 import { parseUnits } from "viem";
 import WalletStatus from "@/components/WalletStatus";
 import NFTCard from "@/components/NFTCard";
@@ -29,6 +29,16 @@ import {
   MARKETPLACE_ADDRESS,
   CONTRACTS_DEPLOYED,
 } from "@/lib/contracts";
+
+/** Compute fee breakdown from a price string and on-chain basisPoints (e.g. 250 = 2.5%) */
+function useFeeBreakdown(priceStr: string, basisPoints: number) {
+  const price = parseFloat(priceStr) || 0;
+  const feeRate = basisPoints / 10000;
+  const fee = price * feeRate;
+  const sellerReceives = price - fee;
+  const feePercent = (feeRate * 100).toFixed(1);
+  return { price, fee, sellerReceives, feePercent };
+}
 
 const rarityColors: Record<string, string> = {
   Common: "text-muted-foreground",
@@ -48,6 +58,15 @@ export default function NFTDetailPage() {
   const [showDetails, setShowDetails] = useState(true);
   const [imgError, setImgError] = useState(false);
   const [offerDialogOpen, setOfferDialogOpen] = useState(false);
+
+  // Read live fee from contract (falls back to 250 = 2.5% if not deployed)
+  const { data: onChainFee } = useReadContract({
+    address: MARKETPLACE_ADDRESS,
+    abi: MARKETPLACE_ABI,
+    functionName: "feePercent",
+    query: { enabled: CONTRACTS_DEPLOYED },
+  });
+  const feeBasisPoints = onChainFee ? Number(onChainFee) : 250;
 
   const nft = useMemo(
     () => nftItems.find((n) => n.collectionId === collectionId && n.tokenId === parseInt(tokenId)),
@@ -165,6 +184,10 @@ export default function NFTDetailPage() {
   const isAuction = !!nft.auctionEnd;
   const isBuying = isBuySubmitting || isBuyConfirming;
   const isOffering = isOfferSubmitting || isOfferConfirming;
+
+  // Fee breakdowns
+  const buyBreakdown = useFeeBreakdown(nft.price, feeBasisPoints);
+  const offerBreakdown = useFeeBreakdown(offerAmount, feeBasisPoints);
 
   return (
     <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-8">
@@ -353,9 +376,28 @@ export default function NFTDetailPage() {
               ) : (
                 <>
                   <p className="text-xs text-muted-foreground mb-1">Current price</p>
-                  <p className="text-3xl font-serif font-bold mb-4" data-testid="text-nft-price">
+                  <p className="text-3xl font-serif font-bold mb-3" data-testid="text-nft-price">
                     {nft.price} <span className="text-lg font-normal text-muted-foreground">USDC</span>
                   </p>
+                  {/* Fee breakdown */}
+                  <div className="mb-4 rounded-lg bg-muted/40 border border-border/40 divide-y divide-border/40 text-xs">
+                    <div className="flex justify-between items-center px-3 py-1.5">
+                      <span className="text-muted-foreground flex items-center gap-1">
+                        <Percent className="w-3 h-3" /> Marketplace fee ({buyBreakdown.feePercent}%)
+                      </span>
+                      <span className="font-medium text-amber-400">
+                        {buyBreakdown.fee.toFixed(4)} USDC
+                      </span>
+                    </div>
+                    <div className="flex justify-between items-center px-3 py-1.5">
+                      <span className="text-muted-foreground">Seller receives</span>
+                      <span className="font-medium">{buyBreakdown.sellerReceives.toFixed(4)} USDC</span>
+                    </div>
+                    <div className="flex justify-between items-center px-3 py-1.5 font-semibold">
+                      <span>You pay</span>
+                      <span className="text-primary">{buyBreakdown.price.toFixed(4)} USDC</span>
+                    </div>
+                  </div>
                   {nft.listed ? (
                     <Button
                       className="w-full gap-2 font-semibold arc-glow mb-3"
@@ -412,6 +454,27 @@ export default function NFTDetailPage() {
                     <p className="text-xs text-muted-foreground">
                       Floor price: {collection.floorPrice} USDC · Last sale: {nft.lastSale} USDC
                     </p>
+                    {/* Fee breakdown for offer */}
+                    {offerBreakdown.price > 0 && (
+                      <div className="rounded-lg bg-muted/40 border border-border/40 divide-y divide-border/40 text-xs">
+                        <div className="flex justify-between items-center px-3 py-1.5">
+                          <span className="text-muted-foreground flex items-center gap-1">
+                            <Percent className="w-3 h-3" /> Marketplace fee ({offerBreakdown.feePercent}%)
+                          </span>
+                          <span className="font-medium text-amber-400">
+                            {offerBreakdown.fee.toFixed(4)} USDC
+                          </span>
+                        </div>
+                        <div className="flex justify-between items-center px-3 py-1.5">
+                          <span className="text-muted-foreground">Seller would receive</span>
+                          <span className="font-medium">{offerBreakdown.sellerReceives.toFixed(4)} USDC</span>
+                        </div>
+                        <div className="flex justify-between items-center px-3 py-1.5 font-semibold">
+                          <span>You send</span>
+                          <span className="text-primary">{offerBreakdown.price.toFixed(4)} USDC</span>
+                        </div>
+                      </div>
+                    )}
                     <Button
                       className="w-full arc-glow"
                       onClick={handleOffer}
@@ -453,7 +516,7 @@ export default function NFTDetailPage() {
                     { label: "Token Standard", value: "ERC-721" },
                     { label: "Chain", value: "Arc Testnet" },
                     { label: "Chain ID", value: nft.chainId.toString(), mono: true },
-                    { label: "Creator Fees", value: "2.5%" },
+                    { label: "Marketplace Fee", value: `${(feeBasisPoints / 100).toFixed(1)}%` },
                     { label: "Last Sale", value: `${nft.lastSale} USDC` },
                   ].map((d) => (
                     <div key={d.label} className="flex justify-between items-center">
